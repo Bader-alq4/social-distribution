@@ -1,0 +1,7 @@
+schema: "classroom50/repo-config/v1"
+classroom: "cmput-404"
+assignment: "project"
+owner:
+  username: "yyzTom"
+  id: 162637160
+  accepted_at: "2026-09-22T23:50:32Z"
