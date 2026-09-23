@@ -9,6 +9,6 @@ Lab D01 (Monday)
 - Aarman Dhal — aarmandhal
 - Bader Alqasem — Baderalqasem4
 - Dylan Dissanayake — dvdissan
+- Samantha Anders — sganders
 - Tom Yang — yyzTom
-- [Full name] — [GitHub username]
 - [Full name] — [GitHub username, if you have a sixth member]
