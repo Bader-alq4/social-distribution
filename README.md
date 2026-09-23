@@ -11,4 +11,4 @@ Lab D01 (Monday)
 - Dylan Dissanayake — dvdissan
 - Samantha Anders — sganders
 - Tom Yang — yyzTom
-- [Full name] — [GitHub username, if you have a sixth member]
+- Aidan Undheim — undeim
