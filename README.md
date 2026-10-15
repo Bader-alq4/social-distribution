@@ -11,4 +11,4 @@ Lab D01 (Monday)
 - Dylan Dissanayake — dvdissan
 - Samantha Anders — sganders
 - Tom Yang — yyzTom
-- Aidan Undheim — undeim
+- Aidan Undheim — undheim
