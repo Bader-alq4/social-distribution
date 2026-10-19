@@ -69,13 +69,13 @@ class VisibilityType(models.TextChoices):
 
 class Author(AbstractUser):
     objects = AuthorManager()
-    REQUIRED_FIELDS = [] # this is for createsuperuser
+    REQUIRED_FIELDS = ['display_name'] # this is for createsuperuser
 
     id = models.URLField(unique=True, max_length=MAX_URL_LEN, primary_key=True, default=_createAuthorFqid, editable=False)
     display_name = models.CharField(max_length=DISPLAY_NAME_LENGTH)
-    description = models.TextField()
-    picture_url = models.URLField(max_length=MAX_URL_LEN)
-    github_url = models.URLField(max_length=MAX_URL_LEN)
+    description = models.TextField(null=True)
+    picture_url = models.URLField(max_length=MAX_URL_LEN, null=True)
+    github_url = models.URLField(max_length=MAX_URL_LEN, null=True)
 
     # deal with inherited AbstractUser stuff
     first_name = None
@@ -104,7 +104,7 @@ class Entry(models.Model):
     contentType = models.CharField(max_length=24, choices=ContentType.choices)
     content = models.TextField()
     title = models.TextField()
-    descriptoin = models.TextField()
+    description = models.TextField(null=True)
     published = models.DateTimeField(default=timezone.now)
     visibility = models.CharField(max_length=16, choices=VisibilityType.choices)
 
