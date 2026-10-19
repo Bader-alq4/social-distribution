@@ -11,7 +11,7 @@ import uuid
 from .managers import AuthorManager
 
 # TODO: read this from some kind of node config file
-HOST_PREFIX = "http://ournode/"
+HOST_PREFIX = "http://localhost:8000/"
 API_PREFIX = "api/"
 ENTRY_PREFIX = "entries/"
 AUTHORS_PREFIX = "authors/"
@@ -35,24 +35,21 @@ def _createEntryFqid(author_fqid):
     """
     Creates an entry ID for an author hosted on our node
     """
-    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
-            + ENTRY_PREFIX + str(uuid.uuid4()))
+    return author_fqid.rstrip('/') + '/' + ENTRY_PREFIX + str(uuid.uuid4())
 
 def _createCommentFqid(author_fqid):
     """
     Creates an entry ID for an author hosted on our node.
     We will have the ability to just view one comment.
     """
-    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
-            + COMMENT_PREFIX + str(uuid.uuid4()))
+    return author_fqid .rstrip('/') + '/' + COMMENT_PREFIX + str(uuid.uuid4())
 
 def _createLikeFqid(author_fqid):
     """
     Creates an entry ID for an author hosted on our node.
     We will have the ability to just view one comment.
     """
-    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
-            + LIKE_PREFIX + str(uuid.uuid4()))
+    return author_fqid.rstrip('/') + '/' + LIKE_PREFIX + str(uuid.uuid4())
 
 class ContentType(models.TextChoices):
     MARKDOWN = "text/markdown"
@@ -73,9 +70,9 @@ class Author(AbstractUser):
 
     id = models.URLField(unique=True, max_length=MAX_URL_LEN, primary_key=True, default=_createAuthorFqid, editable=False)
     display_name = models.CharField(max_length=DISPLAY_NAME_LENGTH)
-    description = models.TextField(null=True)
-    picture_url = models.URLField(max_length=MAX_URL_LEN, null=True)
-    github_url = models.URLField(max_length=MAX_URL_LEN, null=True)
+    description = models.TextField(blank=True)
+    profile_image = models.URLField(max_length=MAX_URL_LEN, blank=True)
+    github = models.URLField(max_length=MAX_URL_LEN, blank=True)
 
     # deal with inherited AbstractUser stuff
     first_name = None
@@ -104,7 +101,7 @@ class Entry(models.Model):
     contentType = models.CharField(max_length=24, choices=ContentType.choices)
     content = models.TextField()
     title = models.TextField()
-    description = models.TextField(null=True)
+    description = models.TextField(blank=True)
     published = models.DateTimeField(default=timezone.now)
     visibility = models.CharField(max_length=16, choices=VisibilityType.choices)
 
