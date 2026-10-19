@@ -1,3 +1,8 @@
+"""
+Copyright (c) 2026 All Rights Reserved.
+Authors: Aidan Undheim,
+"""
+
 from django.contrib.auth.base_user import BaseUserManager
 
 
