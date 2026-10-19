@@ -1,0 +1,147 @@
+"""
+Copyright (c) 2026 All Rights Reserved.
+Authors: Aidan Undheim,
+"""
+
+from django.db import models
+from django.utils import timezone
+from django.contrib.auth.models import AbstractUser
+import uuid
+
+from .managers import AuthorManager
+
+# TODO: read this from some kind of node config file
+HOST_PREFIX = "http://ournode/"
+API_PREFIX = "api/"
+ENTRY_PREFIX = "entries/"
+AUTHORS_PREFIX = "authors/"
+COMMENT_PREFIX = "commented/"
+LIKE_PREFIX = "liked/"
+
+# we will use usernames, not IDs, for getting webpages
+WEB_URL = HOST_PREFIX + AUTHORS_PREFIX
+
+MAX_URL_LEN = 2048
+
+DISPLAY_NAME_LENGTH = 128
+
+def _createAuthorFqid():
+    """
+    Creates an author ID for an author hosted on our node
+    """
+    return HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + str(uuid.uuid4())
+
+def _createEntryFqid(author_fqid):
+    """
+    Creates an entry ID for an author hosted on our node
+    """
+    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
+            + ENTRY_PREFIX + str(uuid.uuid4()))
+
+def _createCommentFqid(author_fqid):
+    """
+    Creates an entry ID for an author hosted on our node.
+    We will have the ability to just view one comment.
+    """
+    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
+            + COMMENT_PREFIX + str(uuid.uuid4()))
+
+def _createLikeFqid(author_fqid):
+    """
+    Creates an entry ID for an author hosted on our node.
+    We will have the ability to just view one comment.
+    """
+    return (HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + author_fqid
+            + LIKE_PREFIX + str(uuid.uuid4()))
+
+class ContentType(models.TextChoices):
+    MARKDOWN = "text/markdown"
+    PLAIN = "text/plain"
+    BASE64 = "application/base64"
+    PNG = "image/png;base64"
+    JPEG = "image/jpeg;base64"
+
+class VisibilityType(models.TextChoices):
+    PUBLIC = "PUBLIC", "Public"
+    FRIENDS = "FRIENDS", "Friends only"
+    UNLISTED = "UNLISTED", "Unlisted"
+    DELETED = "DELETED", "Deleted"
+
+class Author(AbstractUser):
+    objects = AuthorManager()
+    REQUIRED_FIELDS = [] # this is for createsuperuser
+
+    id = models.URLField(unique=True, max_length=MAX_URL_LEN, primary_key=True, default=_createAuthorFqid, editable=False)
+    display_name = models.CharField(max_length=DISPLAY_NAME_LENGTH)
+    description = models.TextField()
+    picture_url = models.URLField(max_length=MAX_URL_LEN)
+    github_url = models.URLField(max_length=MAX_URL_LEN)
+
+    # deal with inherited AbstractUser stuff
+    first_name = None
+    last_name = None
+    email = None
+    is_active = models.BooleanField(default=False) # accounts are disabled until admin approval
+    # username, password are also inherited, but kept as is.
+
+    # override inherited methods
+    def get_full_name(self):
+        return self.display_name
+    def get_short_name(self):
+        return self.display_name
+
+class Following(models.Model):
+    # the API example says something about state, but then doesn't list it.
+    # TODO: figure out what they mean by that
+    pk = models.CompositePrimaryKey("follower", "following")
+    accepted = models.BooleanField(default=False)
+    follower = models.URLField(max_length=MAX_URL_LEN)
+    following = models.URLField(max_length=MAX_URL_LEN)
+
+class Entry(models.Model):
+    author = models.URLField(max_length=MAX_URL_LEN)
+    id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
+    contentType = models.CharField(max_length=24, choices=ContentType.choices)
+    content = models.TextField()
+    title = models.TextField()
+    descriptoin = models.TextField()
+    published = models.DateTimeField(default=timezone.now)
+    visibility = models.CharField(max_length=16, choices=VisibilityType.choices)
+
+    def save(self, *args, **kwargs):
+        if not self.id:
+            if not self.author:
+                raise ValueError("Entries need an author!")
+            self.id = _createEntryFqid(self.author)
+
+        super().save(*args, **kwargs)
+
+class Comment(models.Model):
+    author = models.URLField(max_length=MAX_URL_LEN)
+    entry = models.URLField(max_length=MAX_URL_LEN)
+    id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
+    contentType = models.CharField(max_length=24, choices=ContentType.choices)
+    comment = models.TextField()
+    published = models.DateTimeField(default=timezone.now)
+    
+    def save(self, *args, **kwargs):
+        if not self.id:
+            if not self.author:
+                raise ValueError("Comments need an author!")
+            self.id = _createCommentFqid(self.author)
+
+        super().save(*args, **kwargs)
+
+class Like(models.Model):
+    id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
+    author = models.URLField(max_length=MAX_URL_LEN)
+    object = models.URLField(max_length=MAX_URL_LEN)
+    published = models.DateTimeField(default=timezone.now)
+
+    def save(self, *args, **kwargs):
+        if not self.id:
+            if not self.author:
+                raise ValueError("Likes need an author!")
+            self.id = _createLikeFqid(self.author)
+
+        super().save(*args, **kwargs)

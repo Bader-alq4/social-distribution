@@ -25,3 +25,6 @@ out/
 Thumbs.db
 .vscode/
 .idea/
+
+# DB
+distributed_social/db.sqlite3
