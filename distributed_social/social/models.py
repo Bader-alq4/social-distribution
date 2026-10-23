@@ -86,6 +86,9 @@ class Author(AbstractUser):
         return self.display_name
     def get_short_name(self):
         return self.display_name
+    @property
+    def serial(self):
+        return self.id.split('/')[-1] # the last part of the URL is the serial
 
 class Following(models.Model):
     # the API example says something about state, but then doesn't list it.
