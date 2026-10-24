@@ -8,14 +8,9 @@
 <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
 </div>
 
-<div>
-    <input type="button" value="Edit Profile" onclick="editAuthor('{{ author.serial }}')">
-    <script>
-        function editAuthor(authorId) {
-            window.location.href = '/authors/' + authorId + '/edit/';
-        }
-    </script>
-</div>
+{% if user.is_authenticated and user.pk == author.pk %}
+    <a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
+{% endif %}
 
 <div>
     <h2> Posts by {{ author.display_name }}</h2>
