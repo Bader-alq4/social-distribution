@@ -2,12 +2,13 @@
 Tests for validating entry creation and editing data.
 """
 
-from django.test import SimpleTestCase
+from django.test import TestCase
+from rest_framework.test import APIClient
 
+from .models import Author, Entry
 from .serializers import EntryWriteSerializer
 
-
-class EntryWriteSerializerTests(SimpleTestCase):
+class EntryWriteSerializerTests(TestCase):
 
     def setUp(self):
         # valid entry data used as the starting point for each test
@@ -51,3 +52,89 @@ class EntryWriteSerializerTests(SimpleTestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertIn("title", serializer.errors)
+
+
+class EntryCreateAPITests(TestCase):
+
+    def setUp(self):
+        # create an author to make requests as
+        self.author = Author.objects.create_user(
+            username="Jamal",
+            password="pass123",
+            is_active=True
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.author)
+
+        # The API URL uses the final part of the author's full ID.
+        self.author_serial = self.author.id.rstrip("/").split("/")[-1]
+        self.url = f"/api/authors/{self.author_serial}/entries/"
+
+    def test_author_can_create_entry(self):
+        data = {
+            "title": "My First Post",
+            "description": "Testing entry creation",
+            "contentType": "text/plain",
+            "content": "Hello, World",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Entry.objects.count(), 1)
+
+        entry = Entry.objects.first()
+        self.assertEqual(entry.title, "My First Post")
+        self.assertEqual(entry.content, "Hello, World")
+        self.assertEqual(entry.author, self.author.id)
+
+    def test_unauthenticated_user_cannot_create_entry(self):
+        # remove authentication to simulate a user who isn't logged in
+        self.client.force_authenticate(user=None)
+
+        response = self.client.post(self.url, {
+            "title": "Unauthorized Post",
+            "contentType": "text/plain",
+            "content": "This should not be created.",
+            "visibility": "PUBLIC"
+        }, format="json")
+
+        self.assertIn(response.status_code, [401, 403])
+        self.assertEqual(Entry.objects.count(), 0)
+
+
+    def test_author_cannot_create_entry_for_another_author(self):
+        # create another author but keep Jamal authenticated
+        other_author = Author.objects.create_user(
+            username="Justin",
+            password="testpassword123",
+            is_active=True
+        )
+
+        other_serial = other_author.id.rstrip("/").split("/")[-1]
+        other_url = f"/api/authors/{other_serial}/entries/"
+
+        response = self.client.post(other_url, {
+            "title": "Fake Post",
+            "contentType": "text/plain",
+            "content": "Pretending to be Jamal.",
+            "visibility": "PUBLIC"
+        }, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Entry.objects.count(), 0)
+
+    def test_cannot_create_entry_with_empty_content(self):
+        data = {
+            "title": "Invalid Post",
+            "contentType": "text/plain",
+            "content": "   ",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Entry.objects.count(), 0)

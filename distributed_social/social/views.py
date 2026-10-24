@@ -2,7 +2,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from .serializers import AuthorSerializer, EntrySerializer
+from .serializers import AuthorSerializer, EntrySerializer, EntryWriteSerializer
+from rest_framework import status
 
 # Create your views here.
 
@@ -24,9 +25,28 @@ def api_authorprofile(request, id):
     serializer = AuthorSerializer(author)
     return Response(serializer.data)
 
-@api_view(['GET'])
+@api_view(['GET', 'POST'])
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    if request.method == 'POST':
+        # only the logged in author can create entries under their account
+        if not request.user.is_authenticated:
+            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        # prevents an author from creating posts under someone else's account
+        if request.user.id != author.id:
+            return Response({"detail": "You cannot create entries for another author."}, status=status.HTTP_403_FORBIDDEN)
+
+        # validate the submitted fields using the serializer
+        serializer = EntryWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # the author comes from the logged in account not the request body
+        entry = serializer.save(author=request.user.id)
+
+        return Response(EntrySerializer(entry).data, status=status.HTTP_201_CREATED)
+
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
