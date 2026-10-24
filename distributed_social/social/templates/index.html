@@ -1,9 +1,5 @@
 <h1>Profiles</h1>
-{% if not user.is_authenticated %}
-    <form action="{% url 'login' %}" method="get">
-        <button type="submit">Log in</button>
-    </form>
-{% endif %}
+{% include 'auth_navigation.html' %}
 <ul>
     {% for author in authors %}
         <li><a href="{% url 'authorprofile' id=author.serial %}">Author {{ author.display_name }}</a></li>

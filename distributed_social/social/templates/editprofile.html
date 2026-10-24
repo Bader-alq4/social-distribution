@@ -1,3 +1,4 @@
+{% include 'auth_navigation.html' %}
 <form method="post" action="{% url 'api_editprofile' id=author.serial %}">
     {% csrf_token %}
 
