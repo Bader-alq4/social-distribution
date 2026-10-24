@@ -1,0 +1,7 @@
+<h1>Profiles</h1>
+<ul>
+    {% for author in authors %}
+        <li><a href="{% url 'authorprofile' id=author.serial %}">Author {{ author.display_name }}</a></li>
+    {% endfor %}
+
+</ul>

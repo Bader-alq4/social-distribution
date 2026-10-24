@@ -1,0 +1,25 @@
+
+<a href="{% url 'index' %}">Back</a>
+<div>
+<h1>Author Profile: {{ author.display_name }}</h1>
+<p> {{author.description}}</p>
+<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
+<p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
+</div>
+
+<div>
+    <input type="button" value="Edit Profile" onclick="editAuthor('{{ author.serial }}')">
+    <script>
+        function editAuthor(authorId) {
+            window.location.href = '/authors/' + authorId + '/edit/';
+        }
+    </script>
+</div>
+
+<div>
+    <h2> Posts by {{ author.display_name }}</h2>
+    <ul>
+        {% for entry in entries %}
+            <li><a href="{{ entry.id }}">{{ entry.title }}</a></li>
+        {% endfor %}
+</div>
