@@ -117,3 +117,16 @@ class FollowingSerializer(serializers.ModelSerializer):
                 if name in attrs and attrs[name] != getattr(self.instance, name):
                     raise serializers.ValidationError({name: "A follow endpoint cannot be changed."})
         return attrs
+    
+    def to_representation(self, instance):
+        data = super().to_representation(instance) # runs normal serializer
+        actor = data["follower"]
+        target = data["following"]
+        actor_name = actor.get("displayName", actor["id"])
+        target_name = target.get("displayname", target["id"])
+        return {
+            "type": "follow",
+            "summary": f"{actor_name} wants to follow {target_name}",
+            "actor": actor,
+            "object": target,
+        }
