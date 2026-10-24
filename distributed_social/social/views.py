@@ -1,8 +1,12 @@
 from django.shortcuts import get_object_or_404, redirect, render
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
-from rest_framework.decorators import api_view
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from .serializers import AuthorSerializer, EntrySerializer
+from .serializers import AuthorSerializer, EntrySerializer, FollowingSerializer, NestedAuthorField
+
+from . import follows
 
 # Create your views here.
 
@@ -42,3 +46,87 @@ def api_editprofile(request, id):
         author.save()
         return redirect('authorprofile', id=author.serial)
     return render(request, 'editprofile.html', {'author': author})
+
+# Follows views
+# AUTHOR_SERIAL is the uuid paart of a local author's id
+# FOREIGN_AUTHOR_FQID is a full author id, percent-encoded in the URL.
+def author_json(author_id):
+    """Author object in spec format, using serializer"""
+    return NestedAuthorField().to_representation(author_id)
+    
+def get_owner(request, serial):
+    """
+    Return the local author for AUTHOR_SERIAL, but only if the logged in user is that author (authentication)
+    Returns (author, None) or (None, error message)
+    """
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
+    author = get_object_or_404(Author, id=author_id)
+    
+    if request.user.id != author_id:
+        error = Response(
+            {"detail": "You can only manage your own follows."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+        return (None, error)
+    return author, None
+
+@api_view(["PUT", "DELETE"])
+@permission_classes([IsAuthenticated])
+def following_detail(request, serial, foreign_fqid):
+    """
+    PUT: sends a follow request to FOREIGN_AUTHOR_FQID
+    DELETE: unfollow FOREIGN_AUTHOR_FQID
+    """
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    if request.method == "PUT":
+        if not Author.objects.filter(id=foreign_fqid).exists():
+            return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
+        
+        try: 
+            follow, created = follows.request_follow(author.id, foreign_fqid)
+        except ValueError as e:
+            return Response({"detail": str(e)},
+                            status=status.HTTP_400_BAD_REQUEST)
+        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return Response(FollowingSerializer(follow).data, status=code)
+    
+    if follows.unfollow(author.id, foreign_fqid):
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    return Response(status=status.HTTP_404_NOT_FOUND)
+
+@api_view(["PUT", "DELETE"])
+@permission_classes([IsAuthenticated])
+def followers_detail(request, serial, foreign_fqid):
+    """
+    PUT: approve FOREIGN_AUTHOR_FQID's follow request
+    DELETE: deny the request, or remove the follower
+    """
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    if request.method == "PUT":
+        if follows.accept_follower(author.id, foreign_fqid):
+            return Response(author_json(foreign_fqid))
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    
+    if follows.remove_follower(author.id, foreign_fqid):
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    return Response(status=status.HTTP_404_NOT_FOUND)
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def follow_requests(request, serial):
+    """GET: pending follow requests sent to AUTHOR_SERIAL"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    pending = follows.pending_request(author.id)
+    return Response({
+        "type": "follow_requests",
+        "follow_requests": FollowingSerializer(pending, many=True).data,
+    })

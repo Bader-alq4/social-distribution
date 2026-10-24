@@ -9,5 +9,8 @@ urlpatterns = [
     path('api/authors/<str:id>/entries/', views.api_returnentries, name='api_returnentries'),
     path('authors/<str:id>/edit/', views.editprofile, name='editprofile'),
     path('api/authors/<str:id>/edit/', views.api_editprofile, name='api_editprofile'),
+    path('api/authors/<str:serial>/following/<path:foreign_fqid>/', views.following_detail, name='following_detail'),
+    path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='follower_detail'),
+    path('api/authors/<str:serial>/follow_requests/', views.follow_requests, name='follow_requests'),
 
 ]
