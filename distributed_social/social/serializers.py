@@ -123,7 +123,7 @@ class FollowingSerializer(serializers.ModelSerializer):
         # Add a "state" key here if other groups' nodes turn out to send one or expect one
         data = super().to_representation(instance) # runs normal serializer
         actor_name = data["actor"].get("displayName", data["actor"]["id"])
-        target_name = data["object"].get("displayname", data["object"]["id"])
+        target_name = data["object"].get("displayName", data["object"]["id"])
         return {
             "type": "follow",
             "summary": f"{actor_name} wants to follow {target_name}",
