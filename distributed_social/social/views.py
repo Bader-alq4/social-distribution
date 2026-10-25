@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from .serializers import AuthorSerializer, EntrySerializer, EntryWriteSerializer
 from rest_framework import status
+from django.utils import timezone
 
 # Create your views here.
 
@@ -50,6 +51,30 @@ def api_returnentries(request, id):
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
+
+@api_view(['PUT'])
+def api_updateentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_id = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_id)
+
+    # only logged in authors can edit entries
+    if not request.user.is_authenticated:
+        return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+    # authors can only edit their own entries
+    if request.user.id != entry.author:
+        return Response({"detail": "You cannot edit another author's entry."}, status=status.HTTP_403_FORBIDDEN)
+
+    # validate the new data and update the existing entry
+    serializer = EntryWriteSerializer(entry, data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    entry = serializer.save(updated=timezone.now())
+
+    return Response(EntrySerializer(entry).data, status=status.HTTP_200_OK)
 
 @api_view(['POST'])
 def api_editprofile(request, id):

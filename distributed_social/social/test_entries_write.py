@@ -138,3 +138,52 @@ class EntryCreateAPITests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Entry.objects.count(), 0)
+
+
+class EntryUpdateAPITests(TestCase):
+
+    def setUp(self):
+        # create an author and an entry that belongs to them
+        self.author = Author.objects.create_user(
+            username="Jack",
+            password="passpass123",
+            is_active=True
+        )
+
+        self.entry = Entry.objects.create(
+            author=self.author.id,
+            title="Original Title",
+            description="Original description",
+            contentType="text/plain",
+            content="Original content",
+            visibility="PUBLIC"
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.author)
+
+        author_serial = self.author.id.rstrip("/").split("/")[-1]
+        entry_serial = self.entry.id.rstrip("/").split("/")[-1]
+
+        self.url = f"/api/authors/{author_serial}/entries/{entry_serial}"
+
+    def test_author_can_update_own_entry(self):
+        data = {
+            "title": "Updated Title",
+            "description": "Updated description",
+            "contentType": "text/plain",
+            "content": "Updated content",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.put(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 200)
+
+        # reload the entry to check what was saved in the database
+        self.entry.refresh_from_db()
+
+        self.assertEqual(self.entry.title, "Updated Title")
+        self.assertEqual(self.entry.content, "Updated content")
+        self.assertEqual(self.entry.author, self.author.id)
+        self.assertEqual(Entry.objects.count(), 1)
