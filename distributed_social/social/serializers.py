@@ -104,12 +104,12 @@ class LikeSerializer(EntrySerializer):
 
 
 class FollowingSerializer(serializers.ModelSerializer):
-    follower = NestedAuthorField()
-    following = NestedAuthorField()
+    actor = NestedAuthorField(source="follower")
+    object = NestedAuthorField(source="following")
 
     class Meta:
         model = Following
-        fields = ("follower", "following", "accepted")
+        fields = ("actor", "object")
 
     def validate(self, attrs):
         if self.instance is not None:
@@ -119,14 +119,13 @@ class FollowingSerializer(serializers.ModelSerializer):
         return attrs
     
     def to_representation(self, instance):
+        # TODO: the spec mentions a follow "state" (requesting, accepted, or rejected) but the example doesn't have that
+        # Add a "state" key here if other groups' nodes turn out to send one or expect one
         data = super().to_representation(instance) # runs normal serializer
-        actor = data["follower"]
-        target = data["following"]
-        actor_name = actor.get("displayName", actor["id"])
-        target_name = target.get("displayname", target["id"])
+        actor_name = data["actor"].get("displayName", data["actor"]["id"])
+        target_name = data["object"].get("displayname", data["object"]["id"])
         return {
             "type": "follow",
             "summary": f"{actor_name} wants to follow {target_name}",
-            "actor": actor,
-            "object": target,
+            **data,
         }
