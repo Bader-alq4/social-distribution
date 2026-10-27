@@ -117,3 +117,30 @@ class FollowingSerializer(serializers.ModelSerializer):
                 if name in attrs and attrs[name] != getattr(self.instance, name):
                     raise serializers.ValidationError({name: "A follow endpoint cannot be changed."})
         return attrs
+
+# Present an entry to any reader for API responses and browser templates
+class EntryReadSerializer(serializers.ModelSerializer):
+    type = serializers.SerializerMethodField()
+    web = serializers.SerializerMethodField()
+    author = NestedAuthorField()
+
+    def get_type(self, obj):
+        return "entry"
+
+    def get_web(self, obj):
+        # strip the "api/" segment out of the FQID to get the browser-facing URL,
+        return obj.pk.replace(API_PREFIX, '')
+
+    class Meta:
+        model = Entry
+        fields = [
+            "type", "id", "web", "title", "description", 
+            "contentType", "content", "author", "published", "visibility"
+        ]
+
+        read_only_fields = fields
+            
+
+
+    
+    
