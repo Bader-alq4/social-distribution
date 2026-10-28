@@ -1,5 +1,8 @@
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
+from django.views.decorators.http import require_http_methods
+from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
 from rest_framework import status
@@ -12,6 +15,18 @@ from .serializers import AuthorSerializer, EntrySerializer, FollowingSerializer,
 from . import follows
 
 # Create your views here.
+
+@require_http_methods(['GET', 'POST'])
+def signup(request):
+    form = SignUpForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(
+            request,
+            'Your account has been created. An administrator must approve it before you can log in.',
+        )
+        return redirect('login')
+    return render(request, 'signup.html', {'form': form})
 
 def index(request):
     authors =  Author.objects.all()
