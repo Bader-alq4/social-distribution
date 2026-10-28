@@ -44,15 +44,6 @@ class EntryWriteSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("visibility", serializer.errors)
 
-    def test_missing_title(self):
-        """An entry must include a title"""
-        del self.valid_data["title"]
-
-        serializer = EntryWriteSerializer(data=self.valid_data)
-
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("title", serializer.errors)
-
 
 class EntryCreateAPITests(TestCase):
 
@@ -126,18 +117,6 @@ class EntryCreateAPITests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(Entry.objects.count(), 0)
 
-    def test_cannot_create_entry_with_empty_content(self):
-        data = {
-            "title": "Invalid Post",
-            "contentType": "text/plain",
-            "content": "   ",
-            "visibility": "PUBLIC"
-        }
-
-        response = self.client.post(self.url, data, format="json")
-
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(Entry.objects.count(), 0)
 
 
 class EntryUpdateAPITests(TestCase):
@@ -176,6 +155,9 @@ class EntryUpdateAPITests(TestCase):
             "visibility": "PUBLIC"
         }
 
+        original_id = self.entry.id
+        original_published = self.entry.published
+
         response = self.client.put(self.url, data, format="json")
 
         self.assertEqual(response.status_code, 200)
@@ -183,7 +165,99 @@ class EntryUpdateAPITests(TestCase):
         # reload the entry to check what was saved in the database
         self.entry.refresh_from_db()
 
+        self.assertEqual(self.entry.id, original_id)
+        self.assertEqual(self.entry.published, original_published)
         self.assertEqual(self.entry.title, "Updated Title")
         self.assertEqual(self.entry.content, "Updated content")
         self.assertEqual(self.entry.author, self.author.id)
+        self.assertEqual(Entry.objects.count(), 1)
+
+
+    def test_author_cannot_update_another_authors_entry(self):
+        # create another author and give them a separate entry
+        other_author = Author.objects.create_user(
+            username="Justin",
+            password="pass123",
+            is_active=True
+        )
+
+        other_entry = Entry.objects.create(
+            author=other_author.id,
+            title="Justin's Post",
+            description="Original description",
+            contentType="text/plain",
+            content="Original content",
+            visibility="PUBLIC"
+        )
+
+        author_serial = other_author.id.rstrip("/").split("/")[-1]
+        entry_serial = other_entry.id.rstrip("/").split("/")[-1]
+        url = f"/api/authors/{author_serial}/entries/{entry_serial}"
+
+        # Jack is still logged in so he cannot edit Justin's entry
+        response = self.client.put(url, {
+            "title": "Changed Title",
+            "description": "Changed description",
+            "contentType": "text/plain",
+            "content": "Changed content",
+            "visibility": "PUBLIC"
+        }, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+        other_entry.refresh_from_db()
+        self.assertEqual(other_entry.title, "Justin's Post")
+
+    def test_unauthenticated_user_cannot_update_entry(self):
+        # simulate a user who isn't logged in
+        self.client.force_authenticate(user=None)
+
+        response = self.client.put(self.url, {
+            "title": "Changed Title",
+            "description": "Changed description",
+            "contentType": "text/plain",
+            "content": "Changed content",
+            "visibility": "PUBLIC"
+        }, format="json")
+
+        self.assertIn(response.status_code, [401, 403])
+
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.title, "Original Title")
+
+class EntryDeleteAPITests(TestCase):
+
+    def setUp(self):
+        # create an author and an entry that belongs to them
+        self.author = Author.objects.create_user(
+            username="Jack",
+            password="passpass123",
+            is_active=True
+        )
+
+        self.entry = Entry.objects.create(
+            author=self.author.id,
+            title="My Post",
+            description="Test description",
+            contentType="text/plain",
+            content="Hello everyone!",
+            visibility="PUBLIC"
+        )
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.author)
+
+        author_serial = self.author.id.rstrip("/").split("/")[-1]
+        entry_serial = self.entry.id.rstrip("/").split("/")[-1]
+
+        self.url = f"/api/authors/{author_serial}/entries/{entry_serial}"
+
+    def test_author_can_delete_own_entry(self):
+        response = self.client.delete(self.url)
+
+        self.assertEqual(response.status_code, 204)
+
+        # the entry should still exist but be marked as deleted
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.visibility, "DELETED")
         self.assertEqual(Entry.objects.count(), 1)

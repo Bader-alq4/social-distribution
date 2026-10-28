@@ -52,7 +52,7 @@ def api_returnentries(request, id):
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
 
-@api_view(['PUT'])
+@api_view(['PUT', 'DELETE'])
 def api_updateentry(request, id, entry_id):
     # find the entry using its full URL ID
     author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
@@ -66,7 +66,20 @@ def api_updateentry(request, id, entry_id):
 
     # authors can only edit their own entries
     if request.user.id != entry.author:
-        return Response({"detail": "You cannot edit another author's entry."}, status=status.HTTP_403_FORBIDDEN)
+        return Response({"detail": "You cannot modify another author's entry."}, status=status.HTTP_403_FORBIDDEN)
+
+    # Soft-delete the entry so it stays in the database.
+    if request.method == 'DELETE':
+        if entry.visibility == 'DELETED':
+            return Response(
+                {"detail": "Entry not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        entry.visibility = 'DELETED'
+        entry.save()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     # validate the new data and update the existing entry
     serializer = EntryWriteSerializer(entry, data=request.data)
