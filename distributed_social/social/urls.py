@@ -16,5 +16,7 @@ urlpatterns = [
     path('api/authors/<str:serial>/following/<path:foreign_fqid>/', views.following_detail, name='following_detail'),
     path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='follower_detail'),
     path('api/authors/<str:serial>/follow_requests/', views.follow_requests, name='follow_requests'),
-
+    path('authors/<str:id>/entries/new/', views.createentry, name='createentry'),
+    path('authors/<str:id>/entries/<str:entry_id>/edit/', views.editentry, name='editentry'),
+    path('authors/<str:id>/entries/<str:entry_id>/delete/', views.deleteentry, name='deleteentry'),
 ]

@@ -8,6 +8,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from django.utils import timezone
+from django.http import HttpResponseForbidden, Http404, HttpResponseNotAllowed 
 from .serializers import (
     AuthorSerializer,
     EntrySerializer,
@@ -26,6 +27,11 @@ def index(request):
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+
+    # get the serial number from each entry's full URL ID
+    for entry in entries:
+        entry.serial = entry.id.rstrip("/").split("/")[-1]
+
     return render(request, 'authorprofile.html', {'author': author, 'entries': entries})
 
 @login_required
@@ -200,3 +206,91 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+# Process the form
+def createentry(request, id):
+    # find the author whose page the user is accessing
+    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # only the logged in author can create entries on their account
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != author.id:
+        return HttpResponseForbidden("You cannot create entries for another author.")
+
+    if request.method == 'POST':
+        # validate the submitted form data using the existing serializer
+        serializer = EntryWriteSerializer(data=request.POST)
+
+        if serializer.is_valid():
+            serializer.save(author=request.user.id)
+
+            return redirect('authorprofile', id=id)
+
+        return render(request, 'createentry.html', {
+            'errors': serializer.errors
+        })
+
+    # GET requests display the empty form.
+    return render(request, 'createentry.html')
+
+def editentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_fqid = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_fqid)
+
+    # only the entry's owner can edit it
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != entry.author:
+        return HttpResponseForbidden("You cannot edit another author's entry.")
+
+    # deleted entries cannot be edited
+    if entry.visibility == "DELETED":
+        raise Http404("Entry not found.")
+
+    if request.method == 'POST':
+        # validate the edited data using our existing serializer
+        serializer = EntryWriteSerializer(entry, data=request.POST)
+
+        if serializer.is_valid():
+            serializer.save(updated=timezone.now())
+            return redirect('authorprofile', id=id)
+
+        return render(request, 'editentry.html', {
+            'entry': entry,
+            'errors': serializer.errors
+        })
+
+    # GET displays the form with the entry's existing information.
+    return render(request, 'editentry.html', {'entry': entry})
+
+def deleteentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_fqid = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_fqid)
+
+    # only the logged in owner can delete the entry
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != entry.author:
+        return HttpResponseForbidden("You cannot delete another author's entry.")
+
+    if entry.visibility == "DELETED":
+        raise Http404("Entry not found.")
+
+    # delete only when the form sends a POST request
+    if request.method == 'POST':
+        # soft delete
+        entry.visibility = "DELETED"
+        entry.save()
+        return redirect('authorprofile', id=id)
+
+    return HttpResponseNotAllowed(['POST'])
