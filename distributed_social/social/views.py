@@ -153,3 +153,9 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+@require_http_methods(['GET'])
+def admin_verify_users(req):
+    inactive = Author.objects.filter(is_active=False).order_by('date_joined')
+    print('wtf')
+    return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
