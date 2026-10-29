@@ -1,4 +1,3 @@
-
 <a href="{% url 'index' %}">Back</a>
 {% include 'auth_navigation.html' %}
 <div>
@@ -18,4 +17,5 @@
         {% for entry in entries %}
             <li><a href="{{ entry.id }}">{{ entry.title }}</a></li>
         {% endfor %}
+    </ul>
 </div>

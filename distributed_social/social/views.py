@@ -1,5 +1,8 @@
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
+from django.contrib import messages
+from django.views.decorators.http import require_http_methods
+from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
 from rest_framework import status
@@ -13,9 +16,26 @@ from . import follows
 
 # Create your views here.
 
+@require_http_methods(['GET', 'POST'])
+def signup(request):
+    form = SignUpForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(
+            request,
+            'Your account has been created. An administrator must approve it before you can log in.',
+        )
+        return redirect('login')
+    return render(request, 'signup.html', {'form': form})
+
 def index(request):
     authors =  Author.objects.all()
-    return render(request, 'index.html', {'authors': authors})
+    show_admin_link = False
+    if request.user.pk is not None:
+        pk = request.user.pk
+        if Author.objects.get(pk=pk).is_superuser:
+            show_admin_link = True
+    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -138,3 +158,9 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+@require_http_methods(['GET'])
+def admin_verify_users(req):
+    inactive = Author.objects.filter(is_active=False).order_by('date_joined')
+    print('wtf')
+    return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
