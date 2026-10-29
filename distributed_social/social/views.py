@@ -30,7 +30,12 @@ def signup(request):
 
 def index(request):
     authors =  Author.objects.all()
-    return render(request, 'index.html', {'authors': authors})
+    show_admin_link = False
+    if request.user.pk is not None:
+        pk = request.user.pk
+        if Author.objects.get(pk=pk).is_superuser:
+            show_admin_link = True
+    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
