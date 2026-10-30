@@ -67,7 +67,7 @@ def editprofile(request, id):
     if request.user.pk != author.pk:
         raise PermissionDenied
     return render(request, 'editprofile.html', {'author': author})
-    
+
 @api_view(['GET'])
 def api_authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -285,6 +285,48 @@ def entry_browse(request):
 
     return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
 
+def entry_detail_page(request, id, entry_id):
+    """Render a single entry's HTML page if the requester is allowed to view it, otherwise 404"""
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+    entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+    is_owner = requester is not None and requester.id == entry.author
+
+    return render(request, 'entrydetail.html', {
+        'entry': entry,
+        'is_owner': is_owner,
+    })
+
+
+def entry_list_page(request, id):
+    """Render a paginated, visibility-filtered HTML page of an author's entries"""
+    author_id = rebuild_author_fqid(id)
+    author = get_object_or_404(Author, id=author_id)
+
+    requester, is_admin = get_requester_and_admin(request)
+
+    queryset = Entry.objects.filter(author=author.id)
+    queryset = visible_to(queryset, requester, is_admin)
+    queryset = queryset.order_by('-published')
+
+    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
+    page_obj = paginator.get_page(request.GET.get("page", 1))
+
+    for entry in page_obj:
+        entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+        entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+
+    return render(request, 'entrylist.html', {
+        "author": author,
+        "is_owner": requester is not None and requester.id == author.id,
+        "page_obj": page_obj,
+    })
 
 @api_view(['GET'])
 def entry_image(request, author_serial, entry_serial):

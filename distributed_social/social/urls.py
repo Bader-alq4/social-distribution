@@ -26,4 +26,6 @@ urlpatterns = [
     path('authors/<str:id>/entries/<str:entry_id>/delete/', views.deleteentry, name='deleteentry'),
     path("api/authors/<str:author_serial>/entries/<str:entry_serial>", views.entry_detail_dispatch, name="entry_detail"),
     path("api/authors/<str:author_serial>/entries/", views.entry_list_dispatch, name="entry_list"),
+    path("authors/<str:id>/entries/", views.entry_list_page, name="entry_list_page"),
+    path("authors/<str:id>/entries/<str:entry_id>/", views.entry_detail_page, name="entry_detail_page"),
 ]

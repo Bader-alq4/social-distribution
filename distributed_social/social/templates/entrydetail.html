@@ -2,7 +2,7 @@
 
 <h1>{{ entry.title }}</h1>
 
-<p>By {{ entry.author }} — {{ entry.published }}</p>
+<p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
 <p>Visibility: {{ entry.visibility }}</p>
 
 {% if entry.contentType == "text/markdown" %}
@@ -12,5 +12,5 @@
 {% endif %}
 
 {% if is_owner %}
-<a href="{% url 'edit_entry' author_serial=entry.author_serial entry_serial=entry.entry_serial %}">Edit</a>
+<a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
 {% endif %}
