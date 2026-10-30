@@ -1,7 +1,7 @@
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
+from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Comment
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from .serializers import AuthorSerializer, EntrySerializer, FollowingSerializer, NestedAuthorField
 
-from . import follows
+from . import follows, comments
 
 # Create your views here.
 
@@ -138,3 +138,31 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+
+# Comments views
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def entry_comments(request, entry_id):
+    
+    author, error = get_owner(request, request.user.serial)
+
+    user_id = author.id
+
+    try:
+        visible_comments = comments.get_comments(
+            user_id,
+            entry_id
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = CommentSerializer(
+        visible_comments,
+        many=True
+    )
+
+    return Response(serializer.data, status=status.HTTP_200_OK)
