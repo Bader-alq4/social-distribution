@@ -1,4 +1,7 @@
 <h1>Profiles</h1>
+{% if show_admin_link %}
+<a href="/admin">Go to admin dashboard</a>
+{% endif %}
 {% include 'auth_navigation.html' %}
 <ul>
     {% for author in authors %}

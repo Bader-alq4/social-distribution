@@ -1,0 +1,16 @@
+{% include 'auth_navigation.html' %}
+
+<h1>{{ entry.title }}</h1>
+
+<p>By {{ entry.author }} — {{ entry.published }}</p>
+<p>Visibility: {{ entry.visibility }}</p>
+
+{% if entry.contentType == "text/markdown" %}
+<div>{{ entry.content|linebreaks }}</div>
+{% else %}
+<p>{{ entry.content }}</p>
+{% endif %}
+
+{% if is_owner %}
+<a href="{% url 'edit_entry' author_serial=entry.author_serial entry_serial=entry.entry_serial %}">Edit</a>
+{% endif %}

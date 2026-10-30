@@ -17,8 +17,10 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 
+from social import views as social_views
+
 urlpatterns = [
+    path('admin/quick-verify', social_views.admin_verify_users, name='admin_verify_users'),
     path('admin/', admin.site.urls),
-    path('api/', include('social.urls')),
     path('', include('social.urls')),
 ]
