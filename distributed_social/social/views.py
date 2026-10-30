@@ -98,16 +98,22 @@ def get_owner(request, serial):
         return (None, error)
     return author, None
 
-@api_view(["PUT", "DELETE"])
+@api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
 def following_detail(request, serial, foreign_fqid):
     """
+    GET: check if AUTHOR_SERIAL is following FOREIGN_AUTHOR_FQID
     PUT: sends a follow request to FOREIGN_AUTHOR_FQID
     DELETE: unfollow FOREIGN_AUTHOR_FQID
     """
     author, error = get_owner(request, serial)
     if error:
         return error
+    
+    if request.method == "GET":
+        if follows.is_following(author.id, foreign_fqid):
+            return Response(author_json(foreign_fqid))
+        return Response(status=status.HTTP_404_NOT_FOUND)
     
     if request.method == "PUT":
         if not Author.objects.filter(id=foreign_fqid).exists():
@@ -125,13 +131,22 @@ def following_detail(request, serial, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
 
-@api_view(["PUT", "DELETE"])
+@api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
 def followers_detail(request, serial, foreign_fqid):
     """
+    GET: check if FOREIGN_AUTHOR_FQID is a follower of AUTHOR_SERIAL
     PUT: approve FOREIGN_AUTHOR_FQID's follow request
     DELETE: deny the request, or remove the follower
     """
+    if request.method == "GET":
+        # Spec: [local, remote], so any logged-in caller may check this
+        author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
+        author = get_object_or_404(Author, id=author_id)
+        if follows.is_following(foreign_fqid, author.id):
+            return Response(author_json(foreign_fqid))
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    
     author, error = get_owner(request, serial)
     if error:
         return error
@@ -164,3 +179,30 @@ def admin_verify_users(req):
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
     print('wtf')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def following_list(request, serial):
+    """GET: authors that AUTHOR_SERIAL is following"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "following",
+        "following": [author_json(a) for a in follows.following(author.id)],
+    })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def followers_list(request, serial):
+    """GET: authors who follow AUTHOR_SERIAL"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "followers",
+        "followers": [author_json(a) for a in follows.followers(author.id)],
+    })
+
