@@ -20,8 +20,7 @@
     <ul>
         {% for entry in entries %}
         <li>
-            <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>{{
-            entry.title }}</a>
+            <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>
 
             {% if user.is_authenticated and user.pk == author.pk %}
             <a href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
