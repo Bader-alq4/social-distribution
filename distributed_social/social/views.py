@@ -53,7 +53,15 @@ def index(request):
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-    entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+
+    # show the owner all their non-deleted entries
+    if request.user.is_authenticated and request.user.id == author.id:
+        entries = Entry.objects.filter(
+            author=author.id
+        ).exclude(visibility="DELETED").order_by('-published')
+
+    else:
+        entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
 
     # get the serial number from each entry's full URL ID
     for entry in entries:
@@ -113,6 +121,13 @@ def api_updateentry(request, id, entry_id):
     # authors can only edit their own entries
     if request.user.id != entry.author:
         return Response({"detail": "You cannot modify another author's entry."}, status=status.HTTP_403_FORBIDDEN)
+
+    # deleted entries cant be edited or deleted again
+    if entry.visibility == "DELETED":
+        return Response(
+            {"detail": "Entry not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
 
     # Soft-delete the entry so it stays in the database.
     if request.method == 'DELETE':

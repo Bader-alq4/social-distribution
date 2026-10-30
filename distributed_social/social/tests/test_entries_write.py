@@ -304,3 +304,27 @@ class EntryDeleteAPITests(TestCase):
 
         # charlie should not be allowed to delete it
         self.assertEqual(response.status_code, 403)
+
+    def test_cannot_edit_deleted_entry(self):
+        # mark Jacks entry as deleted
+        self.entry.visibility = "DELETED"
+        self.entry.save()
+
+        # Jack tries to edit the deleted entry
+        response = self.client.put(
+            self.url,
+            {
+                "title": "Updated Post",
+                "contentType": "text/plain",
+                "content": "Updated content",
+                "visibility": "PUBLIC"
+            },
+            format="json"
+        )
+
+        # a deleted entry should not be editable
+        self.assertEqual(response.status_code, 404)
+
+        # make sure the entry is still deleted in the database
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.visibility, "DELETED")
