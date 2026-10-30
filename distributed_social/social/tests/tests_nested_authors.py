@@ -2,8 +2,8 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from .models import Author
-from .serializers import AuthorSerializer, LikeSerializer
+from social.models import Author
+from social.serializers import AuthorSerializer, LikeSerializer
 
 
 class NestedAuthorTests(SimpleTestCase):
