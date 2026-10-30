@@ -2,8 +2,8 @@ from urllib.parse import quote
 
 from django.test import TestCase
 
-from .models import Author, Following
-from . import follows
+from social.models import Author, Following
+from social import follows
 
 # References: 
 # https://docs.python.org/3/library/urllib.parse.html

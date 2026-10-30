@@ -106,7 +106,10 @@ class Entry(models.Model):
     title = models.TextField()
     description = models.TextField(blank=True)
     published = models.DateTimeField(default=timezone.now)
-    visibility = models.CharField(max_length=16, choices=VisibilityType.choices)
+
+    # stores when an entry was last modified
+    updated = models.DateTimeField(default=timezone.now)
+    visibility = models.CharField(max_length=16, choices=VisibilityType.choices, default=VisibilityType.PUBLIC)
 
     def save(self, *args, **kwargs):
         if not self.id:

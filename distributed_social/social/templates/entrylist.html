@@ -1,0 +1,21 @@
+{% include 'auth_navigation.html' %}
+
+<h1>Entries by {{ author.display_name }}</h1>
+
+{% for entry in page_obj %}
+<div>
+    <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.entry_serial %}">
+        {{ entry.title }}
+    </a>
+    <p>{{ entry.published }} — {{ entry.visibility }}</p>
+</div>
+{% empty %}
+<p>No entries to show.</p>
+{% endfor %}
+
+{% if page_obj.has_previous %}
+<a href="?page={{ page_obj.previous_page_number }}">Previous</a>
+{% endif %}
+{% if page_obj.has_next %}
+<a href="?page={{ page_obj.next_page_number }}">Next</a>
+{% endif %}
