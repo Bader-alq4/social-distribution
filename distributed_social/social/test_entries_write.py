@@ -261,3 +261,46 @@ class EntryDeleteAPITests(TestCase):
         self.entry.refresh_from_db()
         self.assertEqual(self.entry.visibility, "DELETED")
         self.assertEqual(Entry.objects.count(), 1)
+
+    def test_other_author_cannot_edit_entry(self):
+        # create another author who does not own the entry
+        other_author = Author.objects.create_user(
+            username="Bob",
+            password="passpass123",
+            is_active=True
+        )
+
+        # log in as Bob
+        self.client.force_authenticate(user=other_author)
+
+        # Bob tries to edit Jack's entry
+        response = self.client.put(
+            self.url,
+            {
+                "title": "Changed Title",
+                "contentType": "text/plain",
+                "content": "Changed content",
+                "visibility": "PUBLIC"
+            },
+            format="json"
+        )
+
+        # Bob should not be allowed to edit the entry
+        self.assertEqual(response.status_code, 403)
+
+    def test_other_author_cannot_delete_entry(self):
+        # create another author who does not own Jack's entry
+        other_author = Author.objects.create_user(
+            username="Charlie",
+            password="passpass123",
+            is_active=True
+        )
+
+        # authenticate as Charlie
+        self.client.force_authenticate(user=other_author)
+
+        # charlie tries to delete jack's entry
+        response = self.client.delete(self.url)
+
+        # charlie should not be allowed to delete it
+        self.assertEqual(response.status_code, 403)
