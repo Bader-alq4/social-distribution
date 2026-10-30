@@ -1,0 +1,6 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+    <p><a href="{% url 'admin_verify_users' %}">Quick-verify users</a></p>
+    {{ block.super }}
+{% endblock %}
