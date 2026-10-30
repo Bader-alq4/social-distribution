@@ -1,7 +1,7 @@
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from .models import Author
+from social.models import Author
 
 
 class SignUpTests(TestCase):

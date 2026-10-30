@@ -1,3 +1,4 @@
+import base64
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -10,9 +11,22 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from .serializers import AuthorSerializer, EntrySerializer, FollowingSerializer, NestedAuthorField
-
+from django.utils import timezone
+from django.http import HttpResponseForbidden, Http404, HttpResponseNotAllowed 
+from .serializers import (
+    AuthorSerializer,
+    EntrySerializer,
+    EntryWriteSerializer,
+    FollowingSerializer,
+    NestedAuthorField,
+    EntryReadSerializer,
+)
 from . import follows
+from django.http import HttpResponse
+from django.core.paginator import Paginator
+from .models import Entry, Following, VisibilityType, ContentType
+from .utils import rebuild_fqid, rebuild_author_fqid
+from .visibility import visible_to, can_view_entry
 
 # Create your views here.
 
@@ -39,7 +53,20 @@ def index(request):
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-    entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+
+    # show the owner all their non-deleted entries
+    if request.user.is_authenticated and request.user.id == author.id:
+        entries = Entry.objects.filter(
+            author=author.id
+        ).exclude(visibility="DELETED").order_by('-published')
+
+    else:
+        entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+
+    # get the serial number from each entry's full URL ID
+    for entry in entries:
+        entry.serial = entry.id.rstrip("/").split("/")[-1]
+
     return render(request, 'authorprofile.html', {'author': author, 'entries': entries})
 
 @login_required
@@ -48,18 +75,80 @@ def editprofile(request, id):
     if request.user.pk != author.pk:
         raise PermissionDenied
     return render(request, 'editprofile.html', {'author': author})
+
 @api_view(['GET'])
 def api_authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
     serializer = AuthorSerializer(author)
     return Response(serializer.data)
 
-@api_view(['GET'])
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    if request.method == 'POST':
+        # only the logged in author can create entries under their account
+        if not request.user.is_authenticated:
+            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        # prevents an author from creating posts under someone else's account
+        if request.user.id != author.id:
+            return Response({"detail": "You cannot create entries for another author."}, status=status.HTTP_403_FORBIDDEN)
+
+        # validate the submitted fields using the serializer
+        serializer = EntryWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # the author comes from the logged in account not the request body
+        entry = serializer.save(author=request.user.id)
+
+        return Response(EntrySerializer(entry).data, status=status.HTTP_201_CREATED)
+
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
+
+def api_updateentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_id = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_id)
+
+    # only logged in authors can edit entries
+    if not request.user.is_authenticated:
+        return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+    # authors can only edit their own entries
+    if request.user.id != entry.author:
+        return Response({"detail": "You cannot modify another author's entry."}, status=status.HTTP_403_FORBIDDEN)
+
+    # deleted entries cant be edited or deleted again
+    if entry.visibility == "DELETED":
+        return Response(
+            {"detail": "Entry not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    # Soft-delete the entry so it stays in the database.
+    if request.method == 'DELETE':
+        if entry.visibility == 'DELETED':
+            return Response(
+                {"detail": "Entry not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        entry.visibility = 'DELETED'
+        entry.save()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    # validate the new data and update the existing entry
+    serializer = EntryWriteSerializer(entry, data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    entry = serializer.save(updated=timezone.now())
+
+    return Response(EntrySerializer(entry).data, status=status.HTTP_200_OK)
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
@@ -159,6 +248,222 @@ def follow_requests(request, serial):
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
 
+# Entry Views
+def get_requester_and_admin(request):
+    """Return (requester, is_admin) for the current request: requester is the
+    logged-in Author or None, and is_admin is True for staff/superusers."""
+    requester = request.user if request.user.is_authenticated else None
+    is_admin = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
+    return requester, is_admin
+
+def entry_detail(request, author_serial, entry_serial):
+    """Return a single entry as JSON if the requester is allowed to view it,
+    otherwise 404."""
+    entry_id = rebuild_fqid(author_serial, entry_serial)
+    entry = get_object_or_404(Entry, pk=entry_id)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+
+    return Response(EntryReadSerializer(entry).data)
+
+def entry_list(request, author_serial):
+    """Return a paginated, visibility-filtered list of a given author's
+    entries, scoped to what the requester is allowed to see."""
+    author_id = rebuild_author_fqid(author_serial)
+    author = get_object_or_404(Author, id=author_id)
+    requester, is_admin = get_requester_and_admin(request)
+
+    queryset = Entry.objects.filter(author=author.id)
+    queryset = visible_to(queryset, requester, is_admin)
+    queryset = queryset.order_by('-published')
+
+    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
+    page_obj = paginator.get_page(request.GET.get("page", 1))
+
+    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+
+
+@api_view(['GET'])
+def entry_browse(request):
+    """Return a paginated, node-wide feed of public entries, visible to
+    anyone regardless of authentication."""
+    requester, is_admin = get_requester_and_admin(request)
+
+    queryset = Entry.objects.exclude(visibility=VisibilityType.DELETED)
+    queryset = queryset.filter(visibility=VisibilityType.PUBLIC)
+    queryset = queryset.order_by('-published')
+
+    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
+    page_obj = paginator.get_page(request.GET.get("page", 1))
+
+    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+
+def entry_detail_page(request, id, entry_id):
+    """Render a single entry's HTML page if the requester is allowed to view it, otherwise 404"""
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+    entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+    is_owner = requester is not None and requester.id == entry.author
+
+    return render(request, 'entrydetail.html', {
+        'entry': entry,
+        'is_owner': is_owner,
+    })
+
+
+def entry_list_page(request, id):
+    """Render a paginated, visibility-filtered HTML page of an author's entries"""
+    author_id = rebuild_author_fqid(id)
+    author = get_object_or_404(Author, id=author_id)
+
+    requester, is_admin = get_requester_and_admin(request)
+
+    queryset = Entry.objects.filter(author=author.id)
+    queryset = visible_to(queryset, requester, is_admin)
+    queryset = queryset.order_by('-published')
+
+    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
+    page_obj = paginator.get_page(request.GET.get("page", 1))
+
+    for entry in page_obj:
+        entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+        entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+
+    return render(request, 'entrylist.html', {
+        "author": author,
+        "is_owner": requester is not None and requester.id == author.id,
+        "page_obj": page_obj,
+    })
+
+@api_view(['GET'])
+def entry_image(request, author_serial, entry_serial):
+    """Return an entry's raw image bytes if it's an image entry the requester
+    is allowed to view, otherwise 404."""
+    entry_id = rebuild_fqid(author_serial, entry_serial)
+    entry = get_object_or_404(Entry, pk=entry_id)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        return Response(status=status.HTTP_404_NOT_FOUND)
+
+    if entry.contentType not in [ContentType.PNG, ContentType.JPEG]:
+        return Response(status=status.HTTP_404_NOT_FOUND)
+
+    raw_bytes = base64.b64decode(entry.content)
+    content_type = "image/png" if entry.contentType == ContentType.PNG else "image/jpeg"
+
+    return HttpResponse(raw_bytes, content_type=content_type)
+
+@api_view(['GET', 'PUT', 'DELETE'])
+def entry_detail_dispatch(request, author_serial, entry_serial):
+    if request.method == 'GET':
+        return entry_detail(request, author_serial, entry_serial)
+    return api_updateentry(request, author_serial, entry_serial)
+
+
+@api_view(['GET', 'POST'])
+def entry_list_dispatch(request, author_serial):
+    if request.method == 'GET':
+        return entry_list(request, author_serial)
+    return api_returnentries(request, author_serial)   
+
+# Process the form
+def createentry(request, id):
+    # find the author whose page the user is accessing
+    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # only the logged in author can create entries on their account
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != author.id:
+        return HttpResponseForbidden("You cannot create entries for another author.")
+
+    if request.method == 'POST':
+        # validate the submitted form data using the existing serializer
+        serializer = EntryWriteSerializer(data=request.POST)
+
+        if serializer.is_valid():
+            serializer.save(author=request.user.id)
+
+            return redirect('authorprofile', id=id)
+
+        return render(request, 'createentry.html', {
+            'errors': serializer.errors
+        })
+
+    # GET requests display the empty form.
+    return render(request, 'createentry.html')
+
+def editentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_fqid = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_fqid)
+
+    # only the entry's owner can edit it
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != entry.author:
+        return HttpResponseForbidden("You cannot edit another author's entry.")
+
+    # deleted entries cannot be edited
+    if entry.visibility == "DELETED":
+        raise Http404("Entry not found.")
+
+    if request.method == 'POST':
+        # validate the edited data using our existing serializer
+        serializer = EntryWriteSerializer(entry, data=request.POST)
+
+        if serializer.is_valid():
+            serializer.save(updated=timezone.now())
+            return redirect('authorprofile', id=id)
+
+        return render(request, 'editentry.html', {
+            'entry': entry,
+            'errors': serializer.errors
+        })
+
+    # GET displays the form with the entry's existing information.
+    return render(request, 'editentry.html', {'entry': entry})
+
+def deleteentry(request, id, entry_id):
+    # find the entry using its full URL ID
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
+    entry_fqid = author_id + "/entries/" + entry_id
+
+    entry = get_object_or_404(Entry, id=entry_fqid)
+
+    # only the logged in owner can delete the entry
+    if not request.user.is_authenticated:
+        return redirect('login')
+
+    if request.user.id != entry.author:
+        return HttpResponseForbidden("You cannot delete another author's entry.")
+
+    if entry.visibility == "DELETED":
+        raise Http404("Entry not found.")
+
+    # delete only when the form sends a POST request
+    if request.method == 'POST':
+        # soft delete
+        entry.visibility = "DELETED"
+        entry.save()
+        return redirect('authorprofile', id=id)
+
+    return HttpResponseNotAllowed(['POST'])
+
+  
 @require_http_methods(['GET'])
 def admin_verify_users(req):
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')

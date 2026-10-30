@@ -1,0 +1,18 @@
+{% load markdown_extras %}
+{% include 'auth_navigation.html' %}
+
+<h1>{{ entry.title }}</h1>
+
+<p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
+<p>Visibility: {{ entry.visibility }}</p>
+
+{% if entry.contentType == "text/markdown" %}
+<div>{{ entry.content|render_markdown }}</div>
+{% else %}
+<p>{{ entry.content }}</p>
+{% endif %}
+
+
+{% if is_owner %}
+<a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
+{% endif %}
