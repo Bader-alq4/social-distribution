@@ -1,36 +1,37 @@
 <a href="{% url 'index' %}">Back</a>
 {% include 'auth_navigation.html' %}
 <div>
-<h1>Author Profile: {{ author.display_name }}</h1>
-<p> {{author.description}}</p>
-<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
-<p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
+    <h1>Author Profile: {{ author.display_name }}</h1>
+    <p> {{author.description}}</p>
+    <img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
+    <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
 </div>
 
 {% if user.is_authenticated and user.pk == author.pk %}
-    <a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
+<a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
 {% endif %}
 
 {% if user.is_authenticated and user.id == author.id %}
-    <a href="{% url 'createentry' id=author.serial %}">Create Entry</a>
+<a href="{% url 'createentry' id=author.serial %}">Create Entry</a>
 {% endif %}
 
 <div>
     <h2> Posts by {{ author.display_name }}</h2>
     <ul>
         {% for entry in entries %}
-            <li>
-                <a href="{{ entry.id }}">{{ entry.title }}</a>
+        <li>
+            <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>{{
+            entry.title }}</a>
 
-                {% if user.is_authenticated and user.pk == author.pk %}
-                    <a href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+            {% if user.is_authenticated and user.pk == author.pk %}
+            <a href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
 
-                    <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
-                        {% csrf_token %}
-                        <button type="submit">Delete</button>
-                    </form>
-                {% endif %}
-            </li>
+            <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
+                {% csrf_token %}
+                <button type="submit">Delete</button>
+            </form>
+            {% endif %}
+        </li>
         {% endfor %}
     </ul>
 </div>

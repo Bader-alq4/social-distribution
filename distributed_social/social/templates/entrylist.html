@@ -4,8 +4,8 @@
 
 {% for entry in page_obj %}
 <div>
-    <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.entry_serial %}"></a>
-    {{ entry.title }}
+    <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.entry_serial %}">
+        {{ entry.title }}
     </a>
     <p>{{ entry.published }} — {{ entry.visibility }}</p>
 </div>
