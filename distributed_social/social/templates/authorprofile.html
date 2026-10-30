@@ -1,0 +1,21 @@
+
+<a href="{% url 'index' %}">Back</a>
+{% include 'auth_navigation.html' %}
+<div>
+<h1>Author Profile: {{ author.display_name }}</h1>
+<p> {{author.description}}</p>
+<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
+<p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
+</div>
+
+{% if user.is_authenticated and user.pk == author.pk %}
+    <a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
+{% endif %}
+
+<div>
+    <h2> Posts by {{ author.display_name }}</h2>
+    <ul>
+        {% for entry in entries %}
+            <li><a href="{{ entry.id }}">{{ entry.title }}</a></li>
+        {% endfor %}
+</div>

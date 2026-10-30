@@ -86,10 +86,13 @@ class Author(AbstractUser):
         return self.display_name
     def get_short_name(self):
         return self.display_name
+    @property
+    def serial(self):
+        return self.id.split('/')[-1] # the last part of the URL is the serial
 
 class Following(models.Model):
-    # the API example says something about state, but then doesn't list it.
-    # TODO: figure out what they mean by that
+    # The spec says that state should be requesting, accepted or rejected
+    # accepted = False is requesting, accepted = True is accepted, and a rejected request will be deleted
     pk = models.CompositePrimaryKey("follower", "following")
     accepted = models.BooleanField(default=False)
     follower = models.URLField(max_length=MAX_URL_LEN)
@@ -103,7 +106,10 @@ class Entry(models.Model):
     title = models.TextField()
     description = models.TextField(blank=True)
     published = models.DateTimeField(default=timezone.now)
-    visibility = models.CharField(max_length=16, choices=VisibilityType.choices)
+
+    # stores when an entry was last modified
+    updated = models.DateTimeField(default=timezone.now)
+    visibility = models.CharField(max_length=16, choices=VisibilityType.choices, default=VisibilityType.PUBLIC)
 
     def save(self, *args, **kwargs):
         if not self.id:

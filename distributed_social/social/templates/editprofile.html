@@ -1,0 +1,22 @@
+{% include 'auth_navigation.html' %}
+<form method="post" action="{% url 'api_editprofile' id=author.serial %}">
+    {% csrf_token %}
+
+        <label for="display_name">Display Name:</label>
+        <input type="text" id="display_name" name="display_name" value="{{ author.display_name }}">
+        <br>
+
+        <label for="description">Description:</label>
+        <textarea id="description" name="description">{{ author.description }}</textarea>
+
+<br>
+        <label for="profile_image">Profile Image URL:</label>
+        <input type="url" id="profile_image" name="profile_image" value="{{ author.profile_image }}">  
+<br>
+        <label for="github">GitHub:</label>
+        <input type="url" id="github" name="github" value="{{ author.github }}">
+
+<br>
+    <button type="submit">Save Changes</button>
+
+    </form>
