@@ -1,0 +1,25 @@
+<a href="{% url 'index' %}">Back</a>
+{% include 'auth_navigation.html' %}
+<div>
+    <h1>Follow Requests</h1>
+    <ul>
+        {% for requester in requesters %}
+        <li>
+            <a href="{% url 'authorprofile' id=requester.serial %}">{{ requester.display_name}}</a>
+            wants to follow you.
+
+            <form method="post" action="{% url 'approve_follower' id=requester.serial %}">
+                {% csrf_token %}
+                <button type="submit">Approve</button>
+            </form>
+
+            <form method="post" action="{% url 'deny_follower' id=requester.serial %}">
+                {% csrf_token %}
+                <button type="submit">Deny</button>
+            </form>
+        </li>
+        {% empty %}
+        <li>No follow requests.</li>
+        {% endfor %}
+    </ul>
+</div>

@@ -7,6 +7,13 @@ Authors: Tom Y
 
 from .models import Following
 
+def follow_state(follower_id, target_id):
+    """'following', 'requested', or None if follower_id hasn't asked to follow target_id"""
+    row = Following.objects.filter(follower=follower_id, following=target_id).first()
+    if row is None:
+        return None
+    return "following" if row.accepted else "requested"
+
 def request_follow(follower_id, target_id):
     """Create a pending follow request. Returns (row, created)"""
     if follower_id == target_id:
