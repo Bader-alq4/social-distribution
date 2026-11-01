@@ -1,5 +1,9 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ author.display_name }}{% endblock %}
+
+{% block content %}
 <a href="{% url 'index' %}">Back</a>
-{% include 'auth_navigation.html' %}
 <div>
     <h1>Author Profile: {{ author.display_name }}</h1>
     <p> {{author.description}}</p>
@@ -34,3 +38,4 @@
         {% endfor %}
     </ul>
 </div>
+{% endblock %}
