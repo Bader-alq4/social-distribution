@@ -1,21 +1,15 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Sign up</title>
-</head>
-<body>
-    <main>
-        <a href="{% url 'index' %}">Back to profiles</a>
-        <h1>Sign up</h1>
-        <p>Create a local account. An administrator must approve your account before you can log in.</p>
-        <form method="post" action="{% url 'signup' %}">
-            {% csrf_token %}
-            {{ form.as_p }}
-            <button type="submit">Sign up</button>
-        </form>
-        <p>Already have an account? <a href="{% url 'login' %}">Log in</a></p>
-    </main>
-</body>
-</html>
+{% extends 'base.html' %}
+
+{% block title %}Sign up{% endblock %}
+
+{% block content %}
+<a href="{% url 'index' %}">Back to profiles</a>
+<h1>Sign up</h1>
+<p>Create a local account. An administrator must approve your account before you can log in.</p>
+<form method="post" action="{% url 'signup' %}">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Sign up</button>
+</form>
+<p>Already have an account? <a href="{% url 'login' %}">Log in</a></p>
+{% endblock %}
