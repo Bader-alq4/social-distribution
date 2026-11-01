@@ -405,9 +405,12 @@ def entry_detail_page(request, id, entry_id):
     entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
     is_owner = requester is not None and requester.id == entry.author
 
+    author = Author.objects.filter(id=entry.author).first()
+
     return render(request, 'entrydetail.html', {
         'entry': entry,
         'is_owner': is_owner,
+        'author_display_name': author.display_name if author else "Unknown Author",
     })
 
 
@@ -480,9 +483,26 @@ def createentry(request, id):
         return HttpResponseForbidden("You cannot create entries for another author.")
 
     if request.method == 'POST':
-        # validate the submitted form data using the existing serializer
-        serializer = EntryWriteSerializer(data=request.POST)
 
+        # get the form data
+        data = request.POST.copy()
+
+        # check whether the user uploaded an image
+        image = request.FILES.get('image')
+
+        if image:
+            if image.content_type not in ('image/png', 'image/jpeg'):
+                return render(request, 'createentry.html', {
+                    'errors': {'image': 'Only PNG and JPEG images are supported.'}
+                })
+
+            # convert the uploaded image into base64 text
+            data['content'] = base64.b64encode(image.read()).decode('ascii')
+            data['contentType'] = image.content_type + ';base64'
+
+        # validate the submitted form data using the existing serializer
+        serializer = EntryWriteSerializer(data=data)
+        
         if serializer.is_valid():
             serializer.save(author=request.user.id)
 
