@@ -21,6 +21,8 @@ from .serializers import (
     FollowingSerializer,
     NestedAuthorField,
     EntryReadSerializer,
+    CommentSerializer,
+    LikeSerializer,
 )
 from . import follows, comments 
 from django.http import HttpResponse
@@ -253,14 +255,9 @@ def follow_requests(request, serial):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def entry_comments(request, entry_id):
-    
-    author, error = get_owner(request, request.user.serial)
-
-    user_id = author.id
-
     try:
         visible_comments = comments.get_comments(
-            user_id,
+            request.user.id,
             entry_id
         )
     except ValueError as e:
@@ -269,12 +266,70 @@ def entry_comments(request, entry_id):
             status=status.HTTP_404_NOT_FOUND
         )
 
-    serializer = CommentSerializer(
-        visible_comments,
-        many=True
-    )
+    serializer = CommentSerializer(visible_comments, many=True)
 
     return Response(serializer.data, status=status.HTTP_200_OK)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_comment(request, entry_id):
+    content = request.data.get("comment")
+    content_type = request.data.get("contentType")
+
+    if not content or not content_type:
+        return Response(
+            {"detail": "Comment and contentType are required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if content_type not in dict(ContentType.choices):
+        return Response(
+            {"detail": "Invalid contentType."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        comment = comments.create_comment(
+            request.user.id,
+            entry_id,
+            content,
+            content_type
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = CommentSerializer(comment)
+
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def like_comment(request, comment_id):
+    try:
+        like, created = comments.like_comment(
+            request.user.id,
+            comment_id
+        )
+    except Comment.DoesNotExist as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    serializer = LikeSerializer(like)
+
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+
+    return Response(serializer.data, status=code)
+    
 # Entry Views
 def get_requester_and_admin(request):
     """Return (requester, is_admin) for the current request: requester is the

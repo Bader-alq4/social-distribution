@@ -23,23 +23,25 @@ def are_friends(author1_id, author2_id):
 
     return first_follows_second and second_follows_first
 
-def create_comment(author_id, entry_id, content):
+def create_comment(author_id, entry_id, content, content_type="text/plain"):
     "leave a comment on someone's post"
-    return Comment.objects.create(author=author_id, entry=entry_id, comment = content)
+    return Comment.objects.create(author=author_id, entry=entry_id, comment = content, contentType=content_type)
 
 
 def like_comment(author_id, comment_id):
     "leave a like on someone's comment. Returns: (row, created)"
-    
     try:
-        comment = Comment.objects.get(id=comment_id) 
+        comment = Comment.objects.get(id=comment_id)
     except Comment.DoesNotExist:
-        raise ValueError("this comment does not exist")
+        raise Comment.DoesNotExist("This comment does not exist.")
 
     if comment.author == author_id:
-        raise ValueError("authors can't like their own comment") # I assume you can't like your own comment, but on some platforms you can, hmm..
+        raise ValueError("Authors can't like their own comment.")
 
-    return Like.objects.get_or_create(author=author_id, object=comment.id)
+    return Like.objects.get_or_create(
+        author=author_id,
+        object=comment.id
+    )
 
 def get_comments(user_id, entry_id):
     "retrieve all comments on an entry if you are friends with the author"
@@ -51,10 +53,11 @@ def get_comments(user_id, entry_id):
 
     author_id = entry.author
 
-    if entry.visibility == "PUBLIC" or entry.visibility == "FRIENDS" and (are_friends(user_id, entry.author) or user_id == author_id):
+    # if entry is deleted, or entry is friends only and user is not friends with author/is not the author themselves, you can't access comments on this entry
+    if entry.visibility == "PUBLIC" or entry.visibility == "UNLISTED" or (entry.visibility == "FRIENDS" and (are_friends(user_id, entry.author) or user_id == author_id)):
         return Comment.objects.filter(entry=entry_id).order_by("-published")
     else: 
-        raise ValueError("you are not friends with the author of this entry")
+        raise ValueError("you can't access comments on this entry")
 
    
 
