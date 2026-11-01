@@ -2,7 +2,7 @@ import base64
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
@@ -67,7 +67,19 @@ def authorprofile(request, id):
     for entry in entries:
         entry.serial = entry.id.rstrip("/").split("/")[-1]
 
-    return render(request, 'authorprofile.html', {'author': author, 'entries': entries})
+    context = {'author': author, 'entries': entries}
+    
+    if request.user.is_authenticated:
+        if request.user.id == author.id:
+            # the owner sees who follows them, who they follow, and their friends
+            context['followers'] = Author.objects.filter(id__in=follows.followers(author.id))
+            context['following'] = Author.objects.filter(id__in=follows.following(author.id))
+            context['friends'] = Author.objects.filter(id__in=follows.friends(author.id))
+        else:
+            # other authors see a Follow / Unfollow button
+            context['follow_state'] = follows.follow_state(request.user.id, author.id)
+    
+    return render(request, 'authorprofile.html', context)
 
 @login_required
 def editprofile(request, id):
@@ -262,6 +274,71 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def following_list(request, serial):
+    """GET: authors that AUTHOR_SERIAL is following"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "following",
+        "following": [author_json(a) for a in follows.following(author.id)],
+    })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def followers_list(request, serial):
+    """GET: authors who follow AUTHOR_SERIAL"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "followers",
+        "followers": [author_json(a) for a in follows.followers(author.id)],
+    })
+    
+# Follow pages (HTML forms for the follow user stories)
+@login_required
+@require_POST
+def follow_author(request, id):
+    """Send a follow request from the logged-in author to author `id`"""
+    target = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    if target.id != request.user.id:
+        follows.request_follow(request.user.id, target.id)
+    return redirect('authorprofile', id=id)
+
+@login_required
+@require_POST
+def unfollow_author(request, id):
+    """Unfollow author `id`, or cancel a pending follow request"""
+    target = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    follows.unfollow(request.user.id, target.id)
+    return redirect('authorprofile', id=id)
+
+@login_required
+def follow_requests_page(request):
+    """List the logged-in author's pending follow requests"""
+    pending = follows.pending_request(request.user.id)
+    requesters = Author.objects.filter(id__in=pending.values_list("follower", flat=True))
+    return render(request, 'follow_requests.html', {'requesters': requesters})
+
+@login_required
+@require_POST
+def approve_follower(request, id):
+    """Approve the follow request from author `id`"""
+    follows.accept_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    return redirect('follow_requests_page')
+
+@login_required
+@require_POST
+def deny_follower(request, id):
+    """Deny the follow request from author `id`"""
+    follows.remove_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    return redirect('follow_requests_page')
 
 # Entry Views
 def get_requester_and_admin(request):
@@ -484,30 +561,3 @@ def admin_verify_users(req):
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
     print('wtf')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def following_list(request, serial):
-    """GET: authors that AUTHOR_SERIAL is following"""
-    author, error = get_owner(request, serial)
-    if error:
-        return error
-    
-    return Response({
-        "type": "following",
-        "following": [author_json(a) for a in follows.following(author.id)],
-    })
-
-@api_view(["GET"])
-@permission_classes([IsAuthenticated])
-def followers_list(request, serial):
-    """GET: authors who follow AUTHOR_SERIAL"""
-    author, error = get_owner(request, serial)
-    if error:
-        return error
-    
-    return Response({
-        "type": "followers",
-        "followers": [author_json(a) for a in follows.followers(author.id)],
-    })
-
