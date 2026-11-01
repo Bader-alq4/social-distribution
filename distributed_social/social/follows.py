@@ -29,5 +29,25 @@ def unfollow(follower_id, target_id):
     return unfollowed > 0
 
 def pending_request(author_id):
-    """IDs of authors waiting for author_id to approve them"""
+    """Follow requests waiting for author_id to approve them"""
     return Following.objects.filter(following=author_id, accepted=False)
+
+def followers(author_id):
+    """IDs of authors who follow author_id"""
+    return Following.objects.filter(following=author_id, accepted=True).values_list("follower", flat=True)
+
+def following(author_id):
+    """IDs of authors that author_id follows"""
+    return Following.objects.filter(follower=author_id, accepted=True).values_list("following", flat=True)
+
+def is_following(follower_id, target_id):
+    """True if follower_id follows target_id"""
+    return Following.objects.filter(follower=follower_id, following=target_id, accepted=True).exists()
+
+def are_friends(author_a, author_b):
+    """True if the two authors follow each other"""
+    return is_following(author_a, author_b) and is_following(author_b, author_a)
+
+def friends(author_id):
+    """IDs of authors who follow author_id and are followed back"""
+    return following(author_id).filter(following__in=followers(author_id))

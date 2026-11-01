@@ -15,8 +15,11 @@ urlpatterns = [
     path('api/authors/<str:id>/edit/', views.api_editprofile, name='api_editprofile'),
     #path('api/authors/<str:id>/entries/<str:entry_id>', views.api_updateentry, name='api_updateentry'),
     path('api/authors/<str:serial>/following/<path:foreign_fqid>/', views.following_detail, name='following_detail'),
-    path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='follower_detail'),
+    path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='followers_detail'),
     path('api/authors/<str:serial>/follow_requests/', views.follow_requests, name='follow_requests'),
+    path('api/authors/<str:serial>/following/', views.following_list, name='following_list'),
+    path('api/authors/<str:serial>/followers/', views.followers_list, name='followers_list'),
+
     #path("api/authors/<str:author_serial>/entries/<str:entry_serial>", views.entry_detail, name="entry_detail_page"),
     #path("api/authors/<str:author_serial>/entries/", views.entry_list, name="entry_list_page"),
     path("api/authors/<str:author_serial>/entries/<str:entry_serial>/image", views.entry_image, name="entry_image"),
