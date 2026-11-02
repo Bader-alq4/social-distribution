@@ -65,7 +65,7 @@ class AuthorTests(TestCase):
         self.assertContains(response, 'Owner')
         self.assertContains(response, 'Owner bio')
         self.assertContains(response, 'https://github.com/owner')
-        self.assertContains(response, 'https://example.com/owner.png')
+        self.assertContains(response, 'src="https://example.com/owner.png"')
 
         data = self.client.get(self.api_url).json()
         self.assertEqual(data['type'], 'author')

@@ -7,7 +7,7 @@
 <div>
     <h1>Author Profile: {{ author.display_name }}</h1>
     <p> {{author.description}}</p>
-    <img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
+    {% if author.profile_image %}<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">{% endif %}
     <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
 </div>
 

@@ -98,6 +98,9 @@ class Following(models.Model):
     follower = models.URLField(max_length=MAX_URL_LEN)
     following = models.URLField(max_length=MAX_URL_LEN)
 
+    class Meta:
+        indexes = [models.Index(fields=['following', 'accepted'], name='follow_target_accepted_idx')]
+
 class Entry(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
@@ -111,6 +114,12 @@ class Entry(models.Model):
     updated = models.DateTimeField(default=timezone.now)
     visibility = models.CharField(max_length=16, choices=VisibilityType.choices, default=VisibilityType.PUBLIC)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['author', '-published'], name='entry_author_published_idx'),
+            models.Index(fields=['visibility', '-published'], name='entry_public_published_idx'),
+        ]
+
     def save(self, *args, **kwargs):
         if not self.id:
             if not self.author:
@@ -121,7 +130,7 @@ class Entry(models.Model):
 
 class Comment(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
-    entry = models.URLField(max_length=MAX_URL_LEN)
+    entry = models.URLField(max_length=MAX_URL_LEN, db_index=True)
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
     contentType = models.CharField(max_length=24, choices=ContentType.choices)
     comment = models.TextField()
@@ -138,7 +147,7 @@ class Comment(models.Model):
 class Like(models.Model):
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
     author = models.URLField(max_length=MAX_URL_LEN)
-    object = models.URLField(max_length=MAX_URL_LEN)
+    object = models.URLField(max_length=MAX_URL_LEN, db_index=True)
     published = models.DateTimeField(default=timezone.now)
 
     def save(self, *args, **kwargs):

@@ -1,6 +1,7 @@
 import base64
 from django.shortcuts import get_object_or_404, redirect, render
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import SignUpForm
@@ -663,8 +664,16 @@ def deleteentry(request, id, entry_id):
     return HttpResponseNotAllowed(['POST'])
 
   
-@require_http_methods(['GET'])
+@staff_member_required
+@permission_required('social.change_author', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
 def admin_verify_users(req):
+    if req.method == 'POST':
+        author = get_object_or_404(Author, pk=req.POST.get('author_id', ''))
+        author.is_active = True
+        author.save(update_fields=['is_active'])
+        messages.success(req, f'{author.display_name} has been activated.')
+        return redirect('admin_verify_users')
+
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
-    print('wtf')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})

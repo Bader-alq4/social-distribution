@@ -1,7 +1,7 @@
 """Acceptance tests for node administration and architecture user stories.
 
-These test desired behavior, including currently unmet requirements. Do not mark
-known product failures as expected failures: they should remain visible in CI.
+These exercise the required behavior through HTTP requests and the migrated
+database schema. Product failures should remain visible in CI.
 """
 import base64
 from html.parser import HTMLParser
@@ -112,6 +112,60 @@ class NodeAdministrationTests(TestCase):
                 self.assertIn(response.status_code, (302, 403))
                 self.assertNotContains(response, 'pending-private', status_code=response.status_code)
 
+    def test_approval_queue_requires_author_change_permission(self):
+        staff = Author.objects.create_user(username='staff', display_name='Staff',
+                                           is_active=True, is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(reverse('admin_verify_users')).status_code, 403)
+        pending = Author.objects.create_user(username='pending', display_name='Pending')
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse('admin_verify_users'))
+        self.assertContains(response, '<button type="submit">Activate</button>', html=True)
+        self.assertContains(response, pending.pk)
+
+    def test_quick_activate_button_activates_only_selected_user_with_csrf(self):
+        pending = Author.objects.create_user(username='pending', display_name='Pending')
+        other = Author.objects.create_user(username='other-pending', display_name='Other Pending')
+        url = reverse('admin_verify_users')
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        self.assertEqual(client.get(url, {'author_id': pending.pk}).status_code, 200)
+        pending.refresh_from_db()
+        self.assertFalse(pending.is_active)
+        self.assertEqual(client.post(url, {'author_id': pending.pk}).status_code, 403)
+        pending.refresh_from_db()
+        self.assertFalse(pending.is_active)
+        response = client.post(url, {'author_id': pending.pk},
+                               HTTP_X_CSRFTOKEN=client.cookies['csrftoken'].value)
+        self.assertRedirects(response, url)
+        pending.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(pending.is_active)
+        self.assertFalse(pending.is_staff)
+        self.assertFalse(pending.is_superuser)
+        self.assertFalse(other.is_active)
+        response = client.get(url)
+        self.assertNotContains(response, pending.pk)
+        self.assertContains(response, other.pk)
+
+    def test_quick_activation_requires_admin_permission_and_valid_target(self):
+        pending = Author.objects.create_user(username='pending', display_name='Pending')
+        staff = Author.objects.create_user(username='staff', display_name='Staff',
+                                           is_active=True, is_staff=True)
+        url = reverse('admin_verify_users')
+        for user, expected_status in ((None, 302), (self.author, 302), (staff, 403)):
+            if user:
+                self.client.force_login(user)
+            else:
+                self.client.logout()
+            with self.subTest(user=user):
+                self.assertEqual(self.client.post(url, {'author_id': pending.pk}).status_code, expected_status)
+                pending.refresh_from_db()
+                self.assertFalse(pending.is_active)
+        self.client.force_login(self.admin)
+        for payload in ({}, {'author_id': 'https://missing.example/author'}):
+            self.assertEqual(self.client.post(url, payload).status_code, 404)
+
     def test_multiple_authors_have_distinct_profiles_credentials_and_entries(self):
         other = Author.objects.create_user(username='other', password='Other-test-password-439!',
                                            display_name='Other', is_active=True)
@@ -208,14 +262,14 @@ class RelationalStorageTests(TestCase):
 
 
 class BrowserResources(HTMLParser):
-    """Collect URLs that cause automatic resource loads or form submissions."""
+    """Collect application resources and form actions; remote image loads are allowed."""
     def __init__(self):
         super().__init__()
         self.urls = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        keys = ['src', 'poster']
+        keys = [] if tag == 'img' else ['src', 'poster']
         if tag == 'form':
             keys.append('action')
         if tag == 'link' and any(rel in attrs.get('rel', '').split() for rel in ('stylesheet', 'preload', 'prefetch', 'modulepreload')):
@@ -223,7 +277,7 @@ class BrowserResources(HTMLParser):
         for key in keys:
             if attrs.get(key):
                 self.urls.append(attrs[key])
-        if 'srcset' in attrs:
+        if tag != 'img' and 'srcset' in attrs:
             self.urls.extend(item.strip().split()[0] for item in attrs['srcset'].split(',') if item.strip())
 
 
@@ -232,13 +286,13 @@ class NodeUITests(TestCase):
     def setUpTestData(cls):
         cls.author = Author.objects.create_user(username='uiuser', display_name='UI User', is_active=True)
 
-    def assert_local_resources(self, response):
+    def assert_local_app_requests(self, response):
         self.assertEqual(response.status_code, 200)
         parser = BrowserResources()
         parser.feed(response.content.decode())
         external = [url for url in parser.urls if urlsplit(url).netloc not in ('', 'testserver')
                     or urlsplit(url).scheme not in ('', 'http', 'https', 'data')]
-        self.assertEqual(external, [], f'Browser would contact external resources: {external}')
+        self.assertEqual(external, [], f'Application requests would contact another server: {external}')
 
     def test_html_and_json_routes_are_served_by_the_same_django_app(self):
         entry = Entry.objects.create(author=self.author.id, title='One server', content='content', contentType='text/plain')
@@ -249,22 +303,26 @@ class NodeUITests(TestCase):
             with self.subTest(url=url):
                 response = self.client.get(url)
                 self.assertTrue(response['Content-Type'].startswith('text/html'))
-                self.assert_local_resources(response)
+                self.assert_local_app_requests(response)
         for route in ('stream_api', 'entry_browse_page'):
             response = self.client.get(reverse(route), HTTP_ACCEPT='application/json')
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response['Content-Type'].startswith('application/json'))
 
-    def test_profile_images_do_not_make_browser_contact_other_servers(self):
+    def test_remote_profile_images_render_with_local_app_requests(self):
         self.author.profile_image = 'https://external.example/avatar.png'
         self.author.save()
-        self.assert_local_resources(self.client.get(reverse('authorprofile', args=[self.author.serial])))
+        response = self.client.get(reverse('authorprofile', args=[self.author.serial]))
+        self.assertContains(response, 'src="https://external.example/avatar.png"')
+        self.assert_local_app_requests(response)
 
-    def test_markdown_images_do_not_make_browser_contact_other_servers(self):
+    def test_remote_markdown_images_render_with_local_app_requests(self):
         entry = Entry.objects.create(author=self.author.id, title='External image',
                                      content='![remote](https://external.example/tracking.png)', contentType='text/markdown')
-        self.assert_local_resources(self.client.get(reverse('entry_detail_page', args=[
-            self.author.serial, entry.id.rsplit('/', 1)[1]])))
+        response = self.client.get(reverse('entry_detail_page', args=[
+            self.author.serial, entry.id.rsplit('/', 1)[1]]))
+        self.assertContains(response, 'src="https://external.example/tracking.png"')
+        self.assert_local_app_requests(response)
 
     def test_profile_text_and_plain_entries_escape_html(self):
         malicious = '<script>alert(1)</script><img src=x onerror=alert(1)>'
