@@ -15,6 +15,8 @@ class GitHubSyncTests(TestCase):
             github='https://github.com/Owner',
         )
         self.now = timezone.now()
+        self.author.date_joined = self.now - timedelta(seconds=45)
+        self.author.save(update_fields=["date_joined"])
 
     def event(self, event_id, seconds=0):
         return {'id': event_id, 'created_at': (self.now + timedelta(seconds=seconds)).isoformat()}
@@ -32,31 +34,38 @@ class GitHubSyncTests(TestCase):
         self.assertEqual(new_activity(self.author, [], polled_at=self.now), [])
         self.assertFalse(GitHubSyncState.objects.exists())
 
-    def test_baseline_and_only_new_activity(self):
+    def test_signup_cutoff_and_only_unseen_activity(self):
         old = self.event('old', -60)
         self.assertEqual(new_activity(self.author, [old], polled_at=self.now), [])
         fresh = self.event('fresh', 60)
         delayed_old = self.event('delayed-old', -30)
-        self.assertEqual(new_activity(self.author, [old, fresh, delayed_old, fresh]), [fresh])
+        self.assertEqual(new_activity(self.author, [old, fresh, delayed_old, fresh]), [delayed_old, fresh])
         self.assertEqual(Entry.objects.count(), 0)
         # Future publisher records an event only when its entry is committed.
         GitHubImportedEvent.objects.create(author=self.author, event_id='fresh')
         self.assertEqual(new_activity(self.author, [fresh]), [])
-        self.assertTrue(GitHubImportedEvent.objects.filter(event_id='delayed-old').exists())
+        self.assertTrue(GitHubImportedEvent.objects.filter(event_id='old').exists())
 
-    def test_empty_first_poll_still_establishes_baseline(self):
+    def test_empty_first_poll_records_signup_cutoff(self):
         new_activity(self.author, [], polled_at=self.now)
         self.assertEqual(new_activity(self.author, [self.event('new', 1)]), [self.event('new', 1)])
 
-    def test_changed_account_gets_fresh_baseline(self):
+    def test_changed_account_keeps_signup_cutoff(self):
         new_activity(self.author, [], polled_at=self.now)
         self.author.github = 'https://github.com/another'
         self.author.save()
         later = self.now + timedelta(minutes=5)
-        self.assertEqual(new_activity(self.author, [self.event('existing', 60)], polled_at=later), [])
+        self.assertEqual(new_activity(self.author, [self.event('existing', 60)], polled_at=later), [self.event('existing', 60)])
         state = GitHubSyncState.objects.get(author=self.author)
         self.assertEqual(state.github_username, 'another')
-        self.assertEqual(state.baseline_at, later)
+        self.assertEqual(state.baseline_at, self.author.date_joined)
+
+    def test_first_poll_includes_signup_boundary_and_activity_before_poll(self):
+        boundary = self.event('boundary', -45)
+        recent = self.event('recent', -10)
+        old = self.event('old', -46)
+        self.assertEqual(new_activity(self.author, [recent, old, boundary], polled_at=self.now),
+                         [boundary, recent])
 
     def test_removed_url_stops_processing(self):
         self.author.github = ''

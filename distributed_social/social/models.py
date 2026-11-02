@@ -162,6 +162,7 @@ class Like(models.Model):
 class GitHubSyncState(models.Model):
     author = models.OneToOneField(Author, on_delete=models.CASCADE, related_name='github_sync')
     github_username = models.CharField(max_length=39)
+    # Signup cutoff used by the last successful snapshot (also validates its ETag).
     baseline_at = models.DateTimeField(null=True, blank=True)
     etag = models.CharField(max_length=512, blank=True)
     last_successful_poll = models.DateTimeField(null=True, blank=True)
