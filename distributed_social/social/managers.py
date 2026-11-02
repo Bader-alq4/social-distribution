@@ -3,6 +3,8 @@ Copyright (c) 2026 All Rights Reserved.
 Authors: Aidan Undheim,
 """
 
+import uuid
+
 from django.contrib.auth.base_user import BaseUserManager
 
 
@@ -16,6 +18,14 @@ class AuthorManager(BaseUserManager):
         user.set_password(password)
         user.save(using=self._db)
         return user
+
+    def create_imported_author(self, **profile_fields):
+        """Store a public profile using a private, non-login account identity."""
+        profile_fields.update(
+            username=f'imported_{uuid.uuid4().hex}',
+            is_active=False, is_staff=False, is_superuser=False,
+        )
+        return self.create_user(password=None, **profile_fields)
 
     def create_superuser(self, username, password=None, **extra_fields):
         for field in ("is_staff", "is_superuser", "is_active"):
