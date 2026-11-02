@@ -29,7 +29,7 @@ from . import follows, comments, likes
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
-from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid
+from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry
 
 # Create your views here.
@@ -642,6 +642,19 @@ def entry_detail(request, author_serial, entry_serial):
     requester, is_admin = get_requester_and_admin(request)
     if not can_view_entry(requester, entry, is_admin):
         return Response(status=status.HTTP_404_NOT_FOUND)
+
+    return Response(EntryReadSerializer(entry, context={'request': request}).data)
+
+@api_view(['GET'])
+def entry_detail_by_fqid(request, entry_fqid):
+    """GET [local]: return the entry whose full URL ID is ENTRY_FQID (percent-encoded
+    in the path), using the same visibility rules as /api/authors/{A}/entries/{E}.
+    Missing and hidden entries get the same 404 so existence isn't revealed."""
+    entry = Entry.objects.filter(pk=normalize_fqid(entry_fqid)).first()
+
+    requester, is_admin = get_requester_and_admin(request)
+    if entry is None or not can_view_entry(requester, entry, is_admin):
+        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
     return Response(EntryReadSerializer(entry, context={'request': request}).data)
 

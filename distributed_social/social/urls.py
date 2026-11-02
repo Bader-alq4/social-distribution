@@ -44,6 +44,7 @@ urlpatterns = [
     path("api/authors/<str:id>/entries/<str:entry_serial>/likes/", views.entry_likes_legacy, name="entry_likes"),
     path("api/entries/<path:entry_id>/comments/create/", views.create_comment, name="create_comment"),
     path("api/entries/<path:entry_id>/comments/", views.entry_comments_legacy, name="entry_comments"),
+    path("api/entries/<path:entry_fqid>", views.entry_detail_by_fqid, name="entry_detail_fqid"),
     path("api/comments/<path:comment_id>/likes/", views.like_comment, name="like_comment"),
     path("authors/<str:id>/entries/<str:entry_id>/comments/", views.comment_section_page, name="comment_section_page"),
     path("authors/<str:id>/entries/<str:entry_id>/comments/create/", views.create_comment_page, name="create_comment_page"),
