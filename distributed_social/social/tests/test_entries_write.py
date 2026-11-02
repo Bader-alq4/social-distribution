@@ -4,7 +4,7 @@ Tests for validating entry creation and editing data.
 
 from django.test import TestCase
 from rest_framework.test import APIClient
-
+import base64
 from social.models import Author, Entry
 from social.serializers import EntryWriteSerializer
 
@@ -61,6 +61,41 @@ class EntryCreateAPITests(TestCase):
         # The API URL uses the final part of the author's full ID.
         self.author_serial = self.author.id.rstrip("/").split("/")[-1]
         self.url = f"/api/authors/{self.author_serial}/entries/"
+
+    def test_author_can_create_image_entry(self):
+        # a PNG sent as base64 is stored as an image entry and served back as raw bytes
+        image_bytes = b"fake-png-bytes"
+        data = {
+            "title": "My Picture",
+            "description": "Testing image entries",
+            "contentType": "image/png;base64",
+            "content": base64.b64encode(image_bytes).decode(),
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+        entry = Entry.objects.first()
+        self.assertEqual(entry.contentType, "image/png;base64")
+
+        entry_serial = entry.id.rstrip("/").split("/")[-1]
+        image_response = self.client.get(f"{self.url}{entry_serial}/image")
+        self.assertEqual(image_response.status_code, 200)
+        self.assertEqual(image_response.content, image_bytes)
+
+    def test_invalid_base64_image_is_rejected(self):
+        response = self.client.post(self.url, {
+            "title": "Broken Picture",
+            "contentType": "image/png;base64",
+            "content": "not-base64!!",
+            "visibility": "PUBLIC"
+        }, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Entry.objects.count(), 0)
+
 
     def test_author_can_create_entry(self):
         data = {

@@ -63,6 +63,10 @@ class EntryReadViewTests(TestCase):
 
     def _browse_url(self):
         return "/api/entries/"
+    
+    def _page_url(self, author, entry):
+        return f"/authors/{self._author_serial(author)}/entries/{self._entry_serial(entry)}/"
+
 
     # Test Entry Detail
     def test_entry_detail_visibility_matrix(self):
@@ -107,6 +111,7 @@ class EntryReadViewTests(TestCase):
             (self.author_c, {"PUBLIC", "UNLISTED"}),
             (self.author_d, {"PUBLIC"}),
             (None,          {"PUBLIC"}),
+            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
         ]
 
         for requester, expected_visible in cases:
@@ -185,7 +190,6 @@ class EntryReadViewTests(TestCase):
 
     # Test Entry Image, same visibility rules as entry_detail apply
     def test_entry_image_respects_visibility(self):
-        friends_entry = self.entries[VisibilityType.FRIENDS]
         friends_image = Entry.objects.create(
             author=self.author_a.pk,
             title="Friends image",
@@ -201,3 +205,65 @@ class EntryReadViewTests(TestCase):
         self.client.force_login(self.author_b)  # mutual friend
         response = self.client.get(self._image_url(self.author_a, friends_image))
         self.assertEqual(response.status_code, 200)
+
+    # Test CommonMark, an entry can embed an image hosted on this node
+    def test_markdown_entry_embeds_hosted_image(self):
+        image_url = self._image_url(self.author_a, self.image_entry)
+        markdown_entry = Entry.objects.create(
+            author=self.author_a.pk,
+            title="Markdown with image",
+            content=f"![picture]({image_url})",
+            contentType=ContentType.MARKDOWN,
+            visibility=VisibilityType.PUBLIC,
+        )
+
+        self.client.logout()
+        response = self.client.get(self._page_url(self.author_a, markdown_entry))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'src="{image_url}"')
+
+        # the embedded link must actually serve the image
+        image_response = self.client.get(image_url)
+        self.assertEqual(image_response.status_code, 200)
+        self.assertEqual(image_response["Content-Type"], "image/png")
+
+    # Test CommonMark, scripts and event handlers are stripped before rendering
+    def test_markdown_entry_is_sanitized(self):
+        markdown_entry = Entry.objects.create(
+            author=self.author_a.pk,
+            title="Unsafe markdown",
+            content='<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">',
+            contentType=ContentType.MARKDOWN,
+            visibility=VisibilityType.PUBLIC,
+        )
+
+        self.client.logout()
+        response = self.client.get(self._page_url(self.author_a, markdown_entry))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "<script>alert")
+        self.assertNotContains(response, "onerror")
+
+    # Test Entry Image, embedding a friends-only image in a public entry doesn't expose it
+    def test_public_entry_cannot_leak_friends_only_image(self):
+        friends_image = Entry.objects.create(
+            author=self.author_a.pk,
+            title="Friends image",
+            content=base64.b64encode(self.image_bytes).decode(),
+            contentType=ContentType.PNG,
+            visibility=VisibilityType.FRIENDS,
+        )
+        friends_image_url = self._image_url(self.author_a, friends_image)
+        markdown_entry = Entry.objects.create(
+            author=self.author_a.pk,
+            title="Public post embedding a friends-only image",
+            content=f"![secret]({friends_image_url})",
+            contentType=ContentType.MARKDOWN,
+            visibility=VisibilityType.PUBLIC,
+        )
+
+        self.client.force_login(self.author_d)  # stranger can read the post but not the image
+        self.assertEqual(self.client.get(self._page_url(self.author_a, markdown_entry)).status_code, 200)
+        self.assertEqual(self.client.get(friends_image_url).status_code, 404)
+
+        self.client.force_login(self.author_b)  # mutual friend can see the image
+        self.assertEqual(self.client.get(friends_image_url).status_code, 200)
