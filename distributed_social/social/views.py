@@ -329,6 +329,60 @@ def like_comment(request, comment_id):
     code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
 
     return Response(serializer.data, status=code)
+
+def comment_section_page(request, id, entry_id):
+    """Render the comment section for an entry."""
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+    entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+
+    comments_list = Comment.objects.filter(
+        entry=entry_fqid
+    ).order_by("-published")
+
+    author_ids = [comment.author for comment in comments_list]
+    authors = Author.objects.filter(id__in=author_ids)
+
+    author_names = {
+        author.id: author.display_name for author in authors
+    }
+
+    for comment in comments_list:
+        comment.author_display_name = author_names.get(
+            comment.author, comment.author
+        )
+
+    return render(request, 'commentsection.html', {
+        'entry': entry,
+        'comments': comments_list,
+    })
+
+def create_comment_page(request, id, entry_id):
+    if request.method == "POST":
+        entry_fqid = rebuild_fqid(id, entry_id)
+
+        content = request.POST.get("comment")
+
+        # Create the comment using your existing helper
+        try:
+            comment = comments.create_comment(
+                request.user.id,
+                entry_fqid,
+                content
+            )
+        except ValueError as e:
+            return HttpResponse(str(e), status=400)
+        # Then redirect back to the comment section
+        return redirect('comment_section_page', id=id, entry_id=entry_id)
+
+    # Handle invalid requests or missing comment text
+    return HttpResponse("Invalid request", status=400)
     
 # Entry Views
 def get_requester_and_admin(request):

@@ -13,6 +13,9 @@
 {% endif %}
 
 
+<a href="{% url 'comment_section_page' id=entry.author_serial entry_id=entry.entry_serial %}">View the Comment Section</a>
+
+
 {% if is_owner %}
 <a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
 {% endif %}
