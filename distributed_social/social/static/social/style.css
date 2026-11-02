@@ -37,6 +37,15 @@ header nav form {
     margin: 0;
 }
 
+header {
+    flex-wrap: wrap;
+}
+
+header nav a,
+header nav button {
+    white-space: nowrap;
+}
+
 main {
     min-height: 100vh;
 }
