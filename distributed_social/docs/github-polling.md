@@ -3,12 +3,13 @@
 Active authors hosted on this node are automatically polled when their profile
 contains `https://github.com/<username>`.
 
-The first successful fetch establishes a baseline without publishing old events.
-Changing GitHub usernames establishes a fresh baseline. Subsequent polls publish
-only unseen events created after the baseline, including events delivered late by
-GitHub. Events older than the baseline never become entries. Existing entries are
-never edited or deleted by the importer, and deleting an entry does not allow it
-to be imported again.
+Every poll, including the first, imports unseen events created on or after the
+local author's account creation time (`Author.date_joined`). Changing GitHub
+usernames keeps that signup cutoff. The last poll time is only polling metadata;
+it never determines which activity is new. Events before signup are ignored.
+Previously found event IDs remain ignored, including records created under the
+older first-poll cutoff policy. Existing entries are never edited or deleted by
+the importer, and deleting an entry does not allow it to be imported again.
 
 Supported events: pushes, opened/closed pull requests (including merges),
 opened/closed issues, repository creations, forks, and published releases. Entries
@@ -26,8 +27,7 @@ python manage.py poll_github
 ```
 
 The dry run fetches real public GitHub data and reports entry counts, but rolls
-back database changes, including baselines. The first real run is therefore
-needed to establish baselines. Limit a pass to one author using
+back database changes, including event records and polling state. Limit a pass to one author using
 `--author <local-username-or-full-author-ID>`.
 
 Optionally set `GITHUB_TOKEN` in the scheduler's environment. Only public endpoints
@@ -65,7 +65,7 @@ scheduled passes retry automatically; individual failures are written to stderr.
 Inspect `GitHubSyncState` in the Django shell for `last_error`, `next_poll_at`, and
 `last_successful_poll`. Correct invalid/deleted GitHub URLs in the author's profile.
 Do not clear import records to retry: those records protect deleted entries from
-being recreated. Failed fetches do not establish or advance a baseline.
+being recreated. Failed fetches do not advance successful polling metadata.
 
 GitHub exposes at most 300 events from the last 30 days and may delay events by up
 to six hours. An outage or sufficiently high activity can therefore cause gaps;

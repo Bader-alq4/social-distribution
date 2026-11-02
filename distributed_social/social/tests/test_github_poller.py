@@ -20,7 +20,8 @@ class GitHubPollerTests(TestCase):
     def setUp(self):
         self.now = timezone.now()
         self.author = Author.objects.create_user(username='owner', display_name='Owner',
-                                                is_active=True, github='https://github.com/owner')
+                                                is_active=True, github='https://github.com/owner',
+                                                date_joined=self.now - timedelta(hours=1))
         self.client_api = Mock()
 
     def event(self, event_id='1', kind='PushEvent', **payload):
@@ -35,7 +36,7 @@ class GitHubPollerTests(TestCase):
         GitHubSyncState.objects.update(next_poll_at=self.now - timedelta(seconds=1))
 
     def test_complete_flow_public_entry_duplicate_and_deletion(self):
-        self.client_api.fetch.return_value = self.snapshot([self.event('old')])
+        self.client_api.fetch.return_value = self.snapshot([dict(self.event('old'), created_at=(self.author.date_joined - timedelta(seconds=1)).isoformat())])
         self.assertEqual(poll_author(self.author, client=self.client_api), 0)
         GitHubSyncState.objects.update(next_poll_at=self.now - timedelta(seconds=1),
                                        baseline_at=self.now - timedelta(minutes=1))
@@ -157,15 +158,28 @@ class GitHubPollerTests(TestCase):
         self.assertEqual(publish_snapshot(self.author, 'owner', self.snapshot([self.event()])), 0)
         self.client_api.fetch.assert_not_called()
 
-    def test_new_account_resets_etag_and_baseline(self):
+    def test_new_account_resets_etag_but_imports_since_signup(self):
         self.baseline()
         self.author.github = 'https://github.com/new-owner'
         self.author.save()
         self.client_api.fetch.return_value = self.snapshot([self.event()])
-        self.assertEqual(poll_author(self.author, client=self.client_api), 0)
+        self.assertEqual(poll_author(self.author, client=self.client_api), 1)
         self.client_api.fetch.assert_called_once_with('new-owner', etag='')
         self.assertEqual(GitHubSyncState.objects.get().github_username, 'new-owner')
-        self.assertFalse(Entry.objects.exists())
+        self.assertEqual(Entry.objects.count(), 1)
+
+    def test_old_poll_cutoff_invalidates_etag_without_reimporting_seen_events(self):
+        self.baseline()
+        GitHubSyncState.objects.update(baseline_at=self.now, etag='old-policy')
+        seen = self.event('seen')
+        GitHubImportedEvent.objects.create(author=self.author, event_id='seen')
+        historical = dict(self.event('historical'), created_at=(self.now - timedelta(minutes=30)).isoformat())
+        self.client_api.fetch.return_value = self.snapshot([seen, historical])
+        self.assertEqual(poll_author(self.author, client=self.client_api), 1)
+        self.client_api.fetch.assert_called_once_with('owner', etag='')
+        self.assertEqual(GitHubSyncState.objects.get().baseline_at, self.author.date_joined)
+        self.assertEqual(Entry.objects.count(), 1)
+        self.assertEqual(publish_snapshot(self.author, 'owner', self.snapshot([seen, historical])), 0)
 
     def test_shared_rate_limit_is_persisted_across_runs(self):
         error = GitHubError('limited', retry_at=self.now + timedelta(hours=1), rate_limited=True)

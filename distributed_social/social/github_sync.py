@@ -38,10 +38,10 @@ def eligible_authors():
 
 @transaction.atomic
 def new_activity(author, events, *, polled_at=None, etag='', next_poll_at=None):
-    """Record a successful snapshot and return unseen events after the baseline.
+    """Record a successful snapshot and return unseen events since author signup.
 
-    First polls and account changes only establish a baseline. Failed/incomplete
-    requests must never call this function. Recheck eligibility against the DB so
+    First polls and account changes use the local author's date_joined cutoff.
+    Failed/incomplete requests must never call this function. Recheck eligibility against the DB so
     removing a GitHub URL or disabling an author immediately stops processing.
     """
     author = Author.objects.select_for_update().get(pk=author.pk)
@@ -68,10 +68,8 @@ def new_activity(author, events, *, polled_at=None, etag='', next_poll_at=None):
     state, _ = GitHubSyncState.objects.get_or_create(
         author=author, defaults={'github_username': username},
     )
-    baseline = state.baseline_at is None or state.github_username != username
-    if baseline:
-        state.github_username = username
-        state.baseline_at = polled_at
+    state.github_username = username
+    state.baseline_at = author.date_joined
 
     seen = set(GitHubImportedEvent.objects.filter(
         author=author, event_id__in=parsed_events,
@@ -80,7 +78,7 @@ def new_activity(author, events, *, polled_at=None, etag='', next_poll_at=None):
     for event_id, (event, created_at) in parsed_events.items():
         if event_id in seen:
             continue
-        if baseline or created_at <= state.baseline_at:
+        if created_at < author.date_joined:
             GitHubImportedEvent.objects.get_or_create(author=author, event_id=event_id)
         else:
             candidates.append(event)
@@ -159,7 +157,7 @@ def publish_snapshot(author, username, snapshot, *, polled_at=None, dry_run=Fals
         return 0  # Profile changed while the HTTP request was in flight.
     state = GitHubSyncState.objects.filter(author=current).first()
     if snapshot.not_modified:
-        if state and state.github_username == username and state.baseline_at:
+        if state and state.github_username == username and state.baseline_at == current.date_joined:
             state.last_successful_poll = polled_at or timezone.now()
             state.next_poll_at = snapshot.next_poll_at
             state.last_error = ''
@@ -205,7 +203,7 @@ def poll_author(author, *, client=None, dry_run=False):
     started_at = timezone.now()
     try:
         snapshot = (client or GitHubClient()).fetch(
-            username, etag=state.etag if same_account and state.baseline_at else '',
+            username, etag=state.etag if same_account and state.baseline_at == author.date_joined else '',
         )
         return publish_snapshot(author, username, snapshot, polled_at=started_at, dry_run=dry_run)
     except (GitHubError, ValueError, TypeError) as error:
