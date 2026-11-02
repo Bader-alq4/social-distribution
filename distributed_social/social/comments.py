@@ -35,9 +35,6 @@ def like_comment(author_id, comment_id):
     except Comment.DoesNotExist:
         raise Comment.DoesNotExist("This comment does not exist.")
 
-    if comment.author == author_id:
-        raise ValueError("Authors can't like their own comment.")
-
     return Like.objects.get_or_create(
         author=author_id,
         object=comment.id

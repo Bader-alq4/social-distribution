@@ -29,6 +29,11 @@
             <p>{{ comment.author_display_name }}</p>
             <p>{{ comment.comment }}</p>
             <p>{{ comment.published }}</p>
+            <p>Likes: {{ comment.likes_count }}</p>
+            <form method="post" action="{% url 'like_comment_page' id=entry.author_serial entry_id=entry.entry_serial comment_id=comment.id %}">
+                {% csrf_token %}
+                <input type="submit" value="Like">
+            </form>
         </div>
     {% empty %}
         <p>No comments yet.</p>

@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.views.decorators.http import require_http_methods
 from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
-from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Comment
+from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Comment, Like
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -357,6 +357,9 @@ def comment_section_page(request, id, entry_id):
         comment.author_display_name = author_names.get(
             comment.author, comment.author
         )
+        comment.likes_count = Like.objects.filter(
+            object=comment.id
+        ).count()
 
     return render(request, 'commentsection.html', {
         'entry': entry,
@@ -383,6 +386,35 @@ def create_comment_page(request, id, entry_id):
 
     # Handle invalid requests or missing comment text
     return HttpResponse("Invalid request", status=400)
+
+@login_required
+def like_comment_page(request, id, entry_id, comment_id):
+    if request.method != "POST":
+        return HttpResponse("Invalid request", status=400)
+
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    get_object_or_404(
+        Comment,
+        pk=comment_id,
+        entry=entry_fqid
+    )
+
+    try:
+        comments.like_comment(request.user.id, comment_id)
+    except ValueError as e:
+        return HttpResponse(str(e), status=400)
+
+    return redirect(
+        'comment_section_page',
+        id=id,
+        entry_id=entry_id
+    )
     
 # Entry Views
 def get_requester_and_admin(request):

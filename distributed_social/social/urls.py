@@ -33,4 +33,5 @@ urlpatterns = [
     path("api/comments/<path:comment_id>/likes/", views.like_comment, name="like_comment"),
     path("authors/<str:id>/entries/<str:entry_id>/comments/", views.comment_section_page, name="comment_section_page"),
     path("authors/<str:id>/entries/<str:entry_id>/comments/create/", views.create_comment_page, name="create_comment_page"),
+    path("authors/<str:id>/entries/<str:entry_id>/comments/<path:comment_id>/like/", views.like_comment_page, name="like_comment_page"),
 ]
