@@ -11,17 +11,19 @@ class EntryLikesAPITests(TestCase):
         self.alice = Author.objects.create_user(
             username="alice",
             password="password123",
-            id="http://testserver/api/authors/alice"
+            id="http://localhost:8000/api/authors/alice",
+            is_active=True
         )
         self.bob = Author.objects.create_user(
             username="bob",
             password="password123",
-            id="http://testserver/api/authors/bob"
+            id="http://localhost:8000/api/authors/bob",
+            is_active=True
         )
 
         # Create a public entry belonging to Bob
         self.entry = Entry.objects.create(
-            id="http://testserver/api/authors/bob/entries/1",
+            id="http://localhost:8000/api/authors/bob/entries/1",
             author=self.bob.id,
             title="Test entry",
             content="Hello!",

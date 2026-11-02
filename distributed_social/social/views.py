@@ -20,6 +20,7 @@ from .serializers import (
     FollowingSerializer,
     NestedAuthorField,
     EntryReadSerializer,
+    LikeSerializer,
 )
 from . import follows, likes
 from django.http import HttpResponse
