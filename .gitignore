@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+env/
+
+# JS / Node
+node_modules/
+
+# Build / bundler output
+dist/
+build/
+.vite/
+.parcel-cache/
+out/
+
+# Env / secrets
+.env
+.env.*
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# DB
+distributed_social/db.sqlite3

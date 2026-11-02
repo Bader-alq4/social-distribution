@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+
+{% block title %}Profiles{% endblock %}
+
+{% block content %}
+<h1>Profiles</h1>
+{% if show_admin_link %}
+<a href="/admin">Go to admin dashboard</a>
+{% endif %}
+<ul>
+    {% for author in authors %}
+        <li><a href="{% url 'authorprofile' id=author.serial %}">Author {{ author.display_name }}</a></li>
+    {% endfor %}
+
+</ul>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<h1>Inactive Users</h1>
+<table id="inactive_user_table">
+  <tr>
+    <th>Display Name</th>
+    <th>Username</th>
+    <th>Date Joined</th>
+    <th></th>
+  </tr>
+  {% for author in inactive_authors %}
+    <tr>
+      <td>{{ author.display_name }}</td>
+      <td>{{ author.username }}</td>
+      <td>{{ author.date_joined }}</td>
+      <td>
+        <form method="post" action="{% url 'admin_verify_users' %}">
+          {% csrf_token %}
+          <input type="hidden" name="author_id" value="{{ author.pk }}">
+          <button type="submit">Activate</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+</table>
+
+{% endblock %}

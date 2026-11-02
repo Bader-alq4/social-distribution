@@ -1,0 +1,91 @@
+body {
+    margin: 0;
+    background: #1e1e1e;
+    color: #fff;
+    font-family: system-ui, sans-serif;
+}
+
+a {
+    color: #1d9bf0;
+    text-decoration: none;
+}
+
+header,
+main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 12px 16px;
+    border: 1px solid #333;
+    border-top: none;
+}
+
+header,
+header nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+header .brand {
+    color: #fff;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+header nav form {
+    margin: 0;
+}
+
+header {
+    flex-wrap: wrap;
+}
+
+header nav a,
+header nav button {
+    white-space: nowrap;
+}
+
+main {
+    min-height: 100vh;
+}
+
+ul {
+    padding: 0;
+    list-style: none;
+}
+
+li {
+    padding: 12px 0;
+    border-bottom: 1px solid #333;
+}
+
+img {
+    border-radius: 50%;
+}
+
+button {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 9999px;
+    background: #1d9bf0;
+    color: #fff;
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+input,
+textarea,
+select {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 12px;
+    padding: 8px;
+    border: 1px solid #333;
+    border-radius: 6px;
+    background: #2b2b2b;
+    color: #fff;
+    font: inherit;
+}

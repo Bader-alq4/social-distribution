@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit Entry{% endblock %}
+
+{% block content %}
+<h1>Edit Entry</h1>
+
+<!--Loads the entry's existing information so the author can edit it-->
+<form method="post">
+    {% csrf_token %}
+
+    <label for="title">Title:</label>
+    <input type="text" id="title" name="title" value="{{ entry.title }}" required>
+
+    <label for="description">Description:</label>
+    <textarea id="description" name="description">{{ entry.description }}</textarea>
+
+    <label for="contentType">Content Type:</label>
+    <select id="contentType" name="contentType">
+        <option value="text/plain" {% if entry.contentType == "text/plain" %}selected{% endif %}>Plain Text</option>
+        <option value="text/markdown" {% if entry.contentType == "text/markdown" %}selected{% endif %}>CommonMark</option>
+    </select>
+
+    <label for="content">Content:</label>
+    <textarea id="content" name="content" required>{{ entry.content }}</textarea>
+
+    <label for="visibility">Visibility:</label>
+    <select id="visibility" name="visibility">
+        <option value="PUBLIC" {% if entry.visibility == "PUBLIC" %}selected{% endif %}>Public</option>
+        <option value="UNLISTED" {% if entry.visibility == "UNLISTED" %}selected{% endif %}>Unlisted</option>
+        <option value="FRIENDS" {% if entry.visibility == "FRIENDS" %}selected{% endif %}>Friends Only</option>
+    </select>
+
+    <button type="submit">Save Changes</button>
+</form>
+{% endblock %}

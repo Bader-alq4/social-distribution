@@ -1,0 +1,28 @@
+{% if page_obj %}
+<ul class="entry-list">
+    {% for entry in page_obj %}
+    <li class="entry-row">
+        <a class="entry-title" href="{% url 'entry_detail_page' entry.author_serial entry.entry_serial %}">
+            {{ entry.title }}
+        </a>
+        <span class="entry-meta">
+            by
+            <a href="{% url 'authorprofile' entry.author_serial %}">{{ entry.author_display_name }}</a>
+            · {{ entry.published }}
+            · <span class="badge badge-{{ entry.visibility|lower }}">{{ entry.visibility }}</span>
+        </span>
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="entry-list-empty">No entries to show.</p>
+{% endif %}
+
+<nav class="entry-pagination">
+    {% if page_obj.has_previous %}
+    <a href="?page={{ page_obj.previous_page_number }}">Previous</a>
+    {% endif %}
+    {% if page_obj.has_next %}
+    <a href="?page={{ page_obj.next_page_number }}">Next</a>
+    {% endif %}
+</nav>
