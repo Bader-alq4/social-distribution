@@ -148,3 +148,24 @@ class Like(models.Model):
             self.id = _createLikeFqid(self.author)
 
         super().save(*args, **kwargs)
+
+
+class GitHubSyncState(models.Model):
+    author = models.OneToOneField(Author, on_delete=models.CASCADE, related_name='github_sync')
+    github_username = models.CharField(max_length=39)
+    baseline_at = models.DateTimeField(null=True, blank=True)
+    etag = models.CharField(max_length=512, blank=True)
+    last_successful_poll = models.DateTimeField(null=True, blank=True)
+    next_poll_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+
+
+class GitHubImportedEvent(models.Model):
+    author = models.ForeignKey(Author, on_delete=models.CASCADE, related_name='github_events')
+    event_id = models.CharField(max_length=128)
+    entry = models.OneToOneField(Entry, null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['author', 'event_id'], name='unique_author_github_event'),
+        ]
