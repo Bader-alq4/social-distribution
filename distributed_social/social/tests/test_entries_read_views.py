@@ -1,4 +1,5 @@
 import base64
+import json
 from django.test import TestCase, Client
 from social.models import Entry, Following, Author, VisibilityType, ContentType
 
@@ -267,3 +268,130 @@ class EntryReadViewTests(TestCase):
 
         self.client.force_login(self.author_b)  # mutual friend can see the image
         self.assertEqual(self.client.get(friends_image_url).status_code, 200)
+
+    
+    # Test Entry Detail Page, the shareable HTML link follows the same matrix as the API
+    def test_entry_detail_page_visibility_matrix(self):
+        cases = [
+            (self.author_a, {"PUBLIC", "UNLISTED", "FRIENDS"}),
+            (self.author_b, {"PUBLIC", "UNLISTED", "FRIENDS"}),
+            (self.author_c, {"PUBLIC", "UNLISTED"}),
+            (self.author_d, {"PUBLIC", "UNLISTED"}),
+            (None,          {"PUBLIC", "UNLISTED"}),
+            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
+        ]
+
+        for requester, expected_visible in cases:
+            for visibility, entry in self.entries.items():
+                with self.subTest(requester=requester, visibility=visibility):
+                    if requester is not None:
+                        self.client.force_login(requester)
+                    else:
+                        self.client.logout()
+
+                    response = self.client.get(self._page_url(self.author_a, entry))
+                    expected_status = 200 if visibility in expected_visible else 404
+                    self.assertEqual(
+                        response.status_code, expected_status,
+                        f"requester={requester}, visibility={visibility}: expected {expected_status}, got {response.status_code}"
+                    )
+
+    # Test Entry Image, unlisted images open for anyone with the link and deleted images only for admin
+    def test_entry_image_unlisted_and_deleted_matrix(self):
+        images = {}
+        for visibility in [VisibilityType.UNLISTED, VisibilityType.DELETED]:
+            images[visibility] = Entry.objects.create(
+                author=self.author_a.pk,
+                title=f"Image {visibility}",
+                content=base64.b64encode(self.image_bytes).decode(),
+                contentType=ContentType.PNG,
+                visibility=visibility,
+            )
+
+        cases = [
+            (None,          {"UNLISTED"}),
+            (self.author_d, {"UNLISTED"}),
+            (self.author_c, {"UNLISTED"}),
+            (self.author_a, {"UNLISTED"}),
+            (self.admin,    {"UNLISTED", "DELETED"}),
+        ]
+
+        for requester, expected_visible in cases:
+            for visibility, entry in images.items():
+                with self.subTest(requester=requester, visibility=visibility):
+                    if requester is not None:
+                        self.client.force_login(requester)
+                    else:
+                        self.client.logout()
+
+                    response = self.client.get(self._image_url(self.author_a, entry))
+                    expected_status = 200 if visibility in expected_visible else 404
+                    self.assertEqual(
+                        response.status_code, expected_status,
+                        f"requester={requester}, visibility={visibility}: expected {expected_status}, got {response.status_code}"
+                    )
+
+    # Test Stream, opening an unlisted link doesn't add that entry to a non-follower's stream
+    def test_opening_unlisted_link_does_not_add_it_to_stream(self):
+        d_unlisted = Entry.objects.create(
+            author=self.author_d.pk,
+            title="D unlisted",
+            content="Test entry",
+            contentType=ContentType.PLAIN,
+            visibility=VisibilityType.UNLISTED,
+        )
+
+        self.client.force_login(self.author_c)  # c follows a, not d
+        response = self.client.get(self._detail_url(self.author_d, d_unlisted))
+        self.assertEqual(response.status_code, 200)
+
+        stream_ids = {e["id"] for e in self.client.get("/api/stream/").json()["entries"]}
+        self.assertNotIn(d_unlisted.id, stream_ids)
+        self.assertIn(self.entries[VisibilityType.UNLISTED].id, stream_ids)
+
+    # Test Entry Update, the same link still works after editing an entry from public to unlisted
+    def test_share_link_survives_edit_to_unlisted(self):
+        entry = self.entries[VisibilityType.PUBLIC]
+        url = self._detail_url(self.author_a, entry)
+
+        self.client.force_login(self.author_a)
+        response = self.client.put(url, data=json.dumps({
+            "title": "Edited",
+            "description": "",
+            "contentType": "text/plain",
+            "content": "Edited entry",
+            "visibility": "UNLISTED",
+        }), content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["id"], entry.pk)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get(self._page_url(self.author_a, entry)).status_code, 200)
+
+        # unlisted should never surface in the public browse feed
+        browse_ids = {e["id"] for e in self.client.get(self._browse_url()).json()["entries"]}
+        self.assertNotIn(entry.pk, browse_ids)
+
+    # Test Entry Detail, a superuser without is_staff still counts as admin for deleted entries
+    def test_superuser_without_staff_can_read_deleted(self):
+        superuser = Author.objects.create_user(
+            username="superuser", password="x", display_name="Superuser", is_active=True, is_superuser=True
+        )
+        deleted = self.entries[VisibilityType.DELETED]
+
+        self.client.force_login(superuser)
+        self.assertEqual(self.client.get(self._detail_url(self.author_a, deleted)).status_code, 200)
+        self.assertEqual(self.client.get(self._page_url(self.author_a, deleted)).status_code, 200)
+
+    # Test Entry Browse, admin rights don't pull deleted or unlisted entries into browse
+    def test_browse_as_admin_is_still_public_only(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self._browse_url())
+        self.assertEqual(response.status_code, 200)
+        data = response.json()["entries"]
+
+        self.assertTrue(all(e["visibility"] == "PUBLIC" for e in data))
+        ids = {e["id"] for e in data}
+        self.assertNotIn(self.entries[VisibilityType.DELETED].id, ids)
+        self.assertNotIn(self.entries[VisibilityType.UNLISTED].id, ids)

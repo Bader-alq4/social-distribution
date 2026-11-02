@@ -1,5 +1,9 @@
+{% extends 'base.html' %}
+
+{% block title %}Follow Requests{% endblock %}
+
+{% block content %}
 <a href="{% url 'index' %}">Back</a>
-{% include 'auth_navigation.html' %}
 <div>
     <h1>Follow Requests</h1>
     <ul>
@@ -23,3 +27,4 @@
         {% endfor %}
     </ul>
 </div>
+{% endblock %}
