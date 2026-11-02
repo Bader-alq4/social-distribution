@@ -1,3 +1,4 @@
+from urllib.parse import urlparse
 from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
@@ -128,3 +129,23 @@ class EntryIntegrationTests(APITestCase):
         self.assertIn("title", response.data)
         self.assertIn("type", response.data)
         self.assertIn("web", response.data)
+
+    # Test Share Link: the web link of a PUBLIC or UNLISTED entry opens for anyone holding it
+    def test_web_link_opens_entry_page_for_anyone(self):
+        for visibility in [VisibilityType.PUBLIC, VisibilityType.UNLISTED]:
+            with self.subTest(visibility=visibility):
+                entry_serial = self._create_entry_as_owner(visibility)
+                web_url = self._get_as(None, entry_serial).data["web"]
+
+                response = self.client.get(urlparse(web_url).path, follow=True)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertContains(response, "Integration Test Entry")
+
+    # Test Share Link: a FRIENDS entry's link doesn't open for a stranger
+    def test_web_link_of_friends_entry_is_hidden_from_stranger(self):
+        entry_serial = self._create_entry_as_owner(VisibilityType.FRIENDS)
+        web_url = self._get_as(self.owner, entry_serial).data["web"]
+
+        self.client.force_login(self.stranger)
+        response = self.client.get(urlparse(web_url).path, follow=True)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
