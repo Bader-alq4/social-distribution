@@ -52,6 +52,8 @@ def index(request):
     return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
+    """Render author `id`'s profile page with their entries, most recent first"""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
     # show the owner all their non-deleted entries
@@ -83,16 +85,41 @@ def authorprofile(request, id):
 
 @login_required
 def editprofile(request, id):
+    """Render the edit profile form for author `id`, only for that author"""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # logged in authors can't edit someone else's profile
     if request.user.pk != author.pk:
         raise PermissionDenied
     return render(request, 'editprofile.html', {'author': author})
 
-@api_view(['GET'])
+@api_view(['GET', 'PUT'])
 def api_authorprofile(request, id):
-    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-    serializer = AuthorSerializer(author)
-    return Response(serializer.data)
+    """
+    GET: return author `id` as a spec-format author object
+    PUT: update author `id`'s profile, only allowed for that author
+    """
+    if request.method == 'GET':
+        # build the author's full URL ID from the serial in the URL
+        author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+        serializer = AuthorSerializer(author)
+        return Response(serializer.data)
+
+    if request.method == 'PUT':
+        author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+        # only the logged in author can edit their own profile
+        if request.user.pk != HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id:
+            return Response({"detail": "You can only edit your own profile."}, status=status.HTTP_403_FORBIDDEN)
+
+        # partial=True only updates the fields that were sent
+        data = request.data.copy()
+        data.pop("id", None)
+        serializer = AuthorSerializer(author, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -169,15 +196,24 @@ def api_updateentry(request, id, entry_id):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def api_editprofile(request, id):
+    """POST: update the profile of author `id` from the edit profile form, then
+    redirect back to their profile page. Only the logged in author can edit
+    their own profile."""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # logged in authors can't edit someone else's profile
     if request.user.pk != author.pk:
         raise PermissionDenied
+
     author.display_name = request.POST['display_name']
     author.description = request.POST['description']
     author.profile_image = request.POST['profile_image']
     author.github = request.POST['github']
     author.save()
     return redirect('authorprofile', id=author.serial)
+
+
 
 # Follows views
 # AUTHOR_SERIAL is the uuid paart of a local author's id
