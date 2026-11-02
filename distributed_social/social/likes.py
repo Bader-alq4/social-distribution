@@ -6,22 +6,7 @@ Authors: Samantha Anders,
 '''
 
 from .models import Like, Following, Author, Entry
-
-def are_friends(author1_id, author2_id):
-    """Return True if both authors have accepted follow relationships."""
-    first_follows_second = Following.objects.filter(
-        follower=author1_id,
-        following=author2_id,
-        accepted=True
-    ).exists()
-
-    second_follows_first = Following.objects.filter(
-        follower=author2_id,
-        following=author1_id,
-        accepted=True
-    ).exists()
-
-    return first_follows_second and second_follows_first
+from .follows import are_friends
 
 
 def like_entry(author_id, entry_id):
