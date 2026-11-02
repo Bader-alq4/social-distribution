@@ -1,5 +1,6 @@
-from social.models import Entry, Following, VisibilityType
+from social.models import VisibilityType
 from django.db.models import Q
+from . import follows
 
 # accepts either an Author instance or an already-plain FQID string
 def _pk(obj_or_string):
@@ -10,31 +11,13 @@ def _pk(obj_or_string):
 def is_friend(requester, author):
     requester_id = _pk(requester)
     author_id = _pk(author)
-    return (
-        Following.objects.filter(
-            follower = requester_id,
-            following = author_id,
-            accepted = True
-        ).exists()
-        and
-        Following.objects.filter(
-            follower = author_id,
-            following = requester_id,
-            accepted = True
-        ).exists()
-    )
+    return follows.are_friends(requester_id, author_id)
 
 # Check if requester is a follower of author
 def is_follower(requester, author):
     requester_id = _pk(requester)
     author_id = _pk(author)
-    return (
-        Following.objects.filter(
-            follower = requester_id,
-            following = author_id,
-            accepted = True
-        ).exists()
-    )
+    return follows.is_following(requester_id, author_id)
 
 # Check if requester can view entry
 def can_view_entry(requester, entry, is_admin):
@@ -89,15 +72,11 @@ def visible_to(queryset, requester, is_admin):
     # Get author id of requester
     requester_id = requester.pk
 
-    # IDs of authors requester is mutual friends with
-    followed_ids = Following.objects.filter(    
-        follower = requester_id, accepted=True
-    ).values_list('following', flat=True)
+    # IDs of authors the requester follows
+    followed_ids = follows.following(requester_id)
 
-    # IDs of authors requester is mutual with
-    friend_ids = Following.objects.filter(
-        follower__in = followed_ids, following = requester_id, accepted=True
-    ).values_list('follower', flat=True)
+    # IDs of authors requester is mutual friends with
+    friend_ids = follows.friends(requester_id)
 
     return queryset.filter(
         Q(visibility = VisibilityType.PUBLIC)
