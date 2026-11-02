@@ -22,8 +22,15 @@
         <li>
             <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>
 
+<<<<<<< Updated upstream
             {% if user.is_authenticated and user.pk == author.pk %}
             <a href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+=======
+            {% if user.is_authenticated and user.pk == author.pk and entry.visibility != "DELETED" %}
+            <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+            <span class="badge">{{ entry.visibility }}</span>
+
+>>>>>>> Stashed changes
 
             <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
                 {% csrf_token %}
@@ -33,4 +40,9 @@
         </li>
         {% endfor %}
     </ul>
+<<<<<<< Updated upstream
 </div>
+=======
+</div>
+{% endblock %}
+>>>>>>> Stashed changes

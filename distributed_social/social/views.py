@@ -25,7 +25,7 @@ from . import follows
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
-from .utils import rebuild_fqid, rebuild_author_fqid
+from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid
 from .visibility import visible_to, can_view_entry
 
 # Create your views here.
@@ -53,7 +53,15 @@ def index(request):
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+<<<<<<< Updated upstream
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+=======
+
+    # show the owner all their non-deleted entries
+    requester, is_admin = get_requester_and_admin(request)
+    entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
+
+>>>>>>> Stashed changes
 
     # get the serial number from each entry's full URL ID
     for entry in entries:
@@ -240,6 +248,54 @@ def get_requester_and_admin(request):
     requester = request.user if request.user.is_authenticated else None
     is_admin = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
     return requester, is_admin
+
+def stream_queryset(request):
+    requester, is_admin = get_requester_and_admin(request)
+    return visible_to(Entry.objects.all(), requester, is_admin = False)
+
+@api_view(['GET'])
+def stream_api(request):
+    return entries_response(paginate_entries(stream_queryset(request), request))
+
+@api_view(['GET'])
+def stream_page(request):
+    page_obj = decorate_for_template(paginate_entries(stream_queryset(request), request))
+    return render(request, 'stream.html', {'page_obj': page_obj})
+
+
+DEFAULT_PAGE_SIZE = 10
+MAX_PAGE_SIZE = 100
+
+def parse_page_size(request):
+    raw = request.GET.get('size',DEFAULT_PAGE_SIZE)
+    try:
+        psize = int(raw)
+    except ValueError:
+        psize = DEFAULT_PAGE_SIZE
+    
+    if psize < 1:
+        psize = DEFAULT_PAGE_SIZE
+    return min(psize, MAX_PAGE_SIZE)
+
+def paginate_entries(queryset, request):
+    ordered = queryset.order_by("-published")
+    paginator = Paginator(ordered, parse_page_size(request))
+    return paginator.get_page(request.GET.get("page", 1))
+
+def entries_response(page_obj):
+    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+
+def decorate_for_template(page_obj):
+    author_ids = set(e.author for e in page_obj.object_list)
+    author_names = Author.objects.filter(id__in=author_ids)
+    auth_map = {a.id: a.display_name for a in author_names}
+    
+    for entry in page_obj.object_list:
+        entry.author_serial = serial_from_fqid(entry.author)
+        entry.entry_serial = serial_from_fqid(entry.id)
+        entry.author_display_name = auth_map.get(entry.author, "Unknown Author")
+
+    return page_obj
 
 def entry_detail(request, author_serial, entry_serial):
     """Return a single entry as JSON if the requester is allowed to view it,
