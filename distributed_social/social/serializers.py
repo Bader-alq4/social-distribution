@@ -23,8 +23,7 @@ class AuthorSerializer(serializers.ModelSerializer):
         )
 
     def create(self, validated_data):
-        # Public profile imports must not receive a usable password.
-        return Author.objects.create_user(password=None, **validated_data)
+        return Author.objects.create_imported_author(**validated_data)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -107,7 +106,7 @@ class EntryWriteSerializer(serializers.ModelSerializer):
             "content",
             "visibility",
         )
-        # Required Fields
+        # specify which fields are required for creating an entry
         extra_kwargs = {
             "title": {"required": True},
             "contentType": {"required": True},

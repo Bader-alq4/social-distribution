@@ -1,5 +1,11 @@
+{% extends 'base.html' %}
+
+{% block title %}Edit Entry{% endblock %}
+
+{% block content %}
 <h1>Edit Entry</h1>
 
+<!--Loads the entry's existing information so the author can edit it-->
 <form method="post">
     {% csrf_token %}
 
@@ -27,3 +33,4 @@
 
     <button type="submit">Save Changes</button>
 </form>
+{% endblock %}

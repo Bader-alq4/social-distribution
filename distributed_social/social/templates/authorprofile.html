@@ -1,18 +1,74 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ author.display_name }}{% endblock %}
+
+{% block content %}
 <a href="{% url 'index' %}">Back</a>
-{% include 'auth_navigation.html' %}
 <div>
     <h1>Author Profile: {{ author.display_name }}</h1>
     <p> {{author.description}}</p>
-    <img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">
+    {% if author.profile_image %}<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">{% endif %}
     <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
 </div>
+
+{% if user.is_authenticated and user.pk != author.pk %}
+<div>
+    {% if follow_state == "following" %}
+    <form method="post" action="{% url 'unfollow_author' id=author.serial %}">
+        {% csrf_token %}
+        <button type="submit">Unfollow</button>
+    </form>
+    {% elif follow_state == "requested" %}
+    <form method="post" action="{% url 'unfollow_author' id=author.serial %}">
+        {% csrf_token %}
+        <button type="submit">Cancel follow request</button>
+    </form>
+    {% else %}
+    <form method="post" action="{% url 'follow_author' id=author.serial %}">
+        {% csrf_token %}
+        <button type="submit">Follow</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
 
 {% if user.is_authenticated and user.pk == author.pk %}
 <a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
 {% endif %}
 
 {% if user.is_authenticated and user.id == author.id %}
-<a href="{% url 'createentry' id=author.serial %}">Create Entry</a>
+<div style="margin-top: 10px;">
+    <a href="{% url 'createentry' id=author.serial %}">Create Entry</a>
+</div>
+
+<div>
+    <h2>Friends</h2>
+    <ul>
+        {% for friend in friends %}
+        <li><a href="{% url 'authorprofile' id=friend.serial %}">{{ friend.display_name }}</a></li>
+        {% empty %}
+        <li>No friends yet.</li>
+        {% endfor %}
+    </ul>
+
+    <h2>Followers</h2>
+    <ul>
+        {% for follower in followers %}
+        <li><a href="{% url 'authorprofile' id=follower.serial %}">{{ follower.display_name }}</a></li>
+        {% empty %}
+        <li>No followers yet.</li>
+        {% endfor %}
+    </ul>
+
+    <h2>Following</h2>
+    <ul>
+        {% for followed in following %}
+        <li><a href="{% url 'authorprofile' id=followed.serial %}">{{ followed.display_name }}</a></li>
+        {% empty %}
+        <li>Not following anyone yet.</li>
+        {% endfor %}
+    </ul>
+</div>
 {% endif %}
 
 <div>
@@ -22,9 +78,11 @@
         <li>
             <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>
 
-            {% if user.is_authenticated and user.pk == author.pk %}
-            <a href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+            {% if user.is_authenticated and user.pk == author.pk and entry.visibility != "DELETED" %}
+            <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+            <span class="badge">{{ entry.visibility }}</span>
 
+            <!--If user is authenticated, show delete option-->
             <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
                 {% csrf_token %}
                 <button type="submit">Delete</button>
@@ -34,3 +92,4 @@
         {% endfor %}
     </ul>
 </div>
+{% endblock %}

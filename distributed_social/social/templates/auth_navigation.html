@@ -1,14 +1,18 @@
 <nav aria-label="Account">
     {% if user.is_authenticated %}
-        <a href="{% url 'authorprofile' id=user.serial %}">My profile</a>
-        <form action="{% url 'logout' %}" method="post">
-            {% csrf_token %}
-            <button type="submit">Log out</button>
-        </form>
+    <a href="{% url 'authorprofile' id=user.serial %}">My profile</a>
+    <a href="{% url 'follow_requests_page' %}">Follow requests</a>
+    <form action="{% url 'logout' %}" method="post">
+        {% csrf_token %}
+        <button type="submit">Log out</button>
+    </form>
     {% else %}
-        <a href="{% url 'signup' %}">Sign up</a>
-        <form action="{% url 'login' %}" method="get">
-            <button type="submit">Log in</button>
-        </form>
+    <a href="{% url 'signup' %}">Sign up</a>
+    <form action="{% url 'login' %}" method="get">
+        <button type="submit">Log in</button>
+    </form>
     {% endif %}
+    <a href="{% url 'stream_page' %}">Stream</a>
+    <a href="{% url 'browse_page' %}">Browse</a>
+
 </nav>

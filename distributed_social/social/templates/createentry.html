@@ -1,6 +1,11 @@
+{% extends 'base.html' %}
+
+{% block title %}Create Entry{% endblock %}
+
+{% block content %}
 <h1>Create Entry</h1>
 <!--The form that the users fill out-->
-<form method="post">
+<form method="post" enctype="multipart/form-data">
     {% csrf_token %}
 
     <label for="title">Title:</label>
@@ -16,7 +21,11 @@
     </select>
 
     <label for="content">Content:</label>
-    <textarea id="content" name="content" required></textarea>
+    <textarea id="content" name="content"></textarea>
+
+    <!--Opens computer's file picker-->
+    <label for="image">Image (optional):</label>
+    <input type="file" id="image" name="image" accept="image/png,image/jpeg">
 
     <label for="visibility">Visibility:</label>
     <select id="visibility" name="visibility">
@@ -27,3 +36,4 @@
 
     <button type="submit">Create Entry</button>
 </form>
+{% endblock %}

@@ -14,7 +14,13 @@
       <td>{{ author.display_name }}</td>
       <td>{{ author.username }}</td>
       <td>{{ author.date_joined }}</td>
-      <td><button>Activate</button></td>
+      <td>
+        <form method="post" action="{% url 'admin_verify_users' %}">
+          {% csrf_token %}
+          <input type="hidden" name="author_id" value="{{ author.pk }}">
+          <button type="submit">Activate</button>
+        </form>
+      </td>
     </tr>
   {% endfor %}
 </table>
