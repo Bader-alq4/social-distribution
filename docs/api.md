@@ -419,7 +419,92 @@ Response: `404 Not Found`
 
 # Authors API
 
-Code: `api_authorprofile`, `api_editprofile`, `authorprofile` and `editprofile` in `social/views.py`. Tests: `social/tests/test_authors.py`, `social/tests/tests_profile_permissions.py`.
+Code: `api_authors`, `api_authorprofile`, `api_editprofile`, `authorprofile` and `editprofile` in `social/views.py`. Tests: `social/tests/test_authors.py`, `social/tests/tests_profile_permissions.py`.
+
+### GET — List Authors
+
+**Endpoint:** `GET /api/authors/`
+
+**Purpose:** Returns the authors hosted on this node, one page at a time, e.g. so another node can discover who lives here. Use GET on `/api/authors/{AUTHOR_SERIAL}/` instead to get one author.
+
+**Authentication:** Not required. Only active (admin-approved) local authors are listed; accounts waiting for approval and remote authors are not.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `page` | integer | No | Which page to return, counting from 1. Defaults to `1` |
+| `size` | integer | No | How many authors per page. Defaults to `10` |
+
+Authors are ordered by when their account was created, oldest first, so pages stay stable. If `page` or `size` isn't a positive number, the default is used.
+
+**Example 1 — Get the first page**
+
+Request: `GET /api/authors/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "type": "authors",
+  "authors": [
+    {
+      "id": "http://localhost:8000/api/authors/abc123",
+      "displayName": "Jack",
+      "profileImage": "https://i.imgur.com/k7XVwpB.jpeg",
+      "github": "https://github.com/jack",
+      "type": "author",
+      "host": "http://localhost:8000/api/",
+      "web": "http://localhost:8000/authors/abc123"
+    },
+    {
+      "id": "http://localhost:8000/api/authors/def456",
+      "displayName": "Justin",
+      "profileImage": "",
+      "github": "",
+      "type": "author",
+      "host": "http://localhost:8000/api/",
+      "web": "http://localhost:8000/authors/def456"
+    }
+  ]
+}
+```
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | string | Always `"authors"` |
+| `authors` | list of objects | The authors on this page, each with the same fields as GET Author Profile below. Empty if the page is past the end |
+
+**Example 2 — Get a specific page**
+
+Request: `GET /api/authors/?page=10&size=5`
+
+**Response:** `200 OK` with authors 46 to 50 (the 10th group of 5).
+
+**Example 3 — Ask for a page past the end**
+
+There are only 2 authors.
+
+Request: `GET /api/authors/?page=5&size=1`
+
+**Response:** `200 OK`
+
+```json
+{
+  "type": "authors",
+  "authors": []
+}
+```
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `405 Method Not Allowed` | A method other than GET was used |
+
+**Pagination:** Paginated with `page` and `size`, as described above. To get every author, keep increasing `page` until `authors` is empty.
 
 ### GET — Get Author Profile
 
@@ -638,6 +723,7 @@ Justin submits the form for Jack's profile.
 
 | Story | How it works |
 |---|---|
+| #3 Host multiple authors on my node | `GET /api/authors/` lists every approved author on the node, `?page=2&size=10` gets the next 10 |
 | #2 Consistent identity per node | Jack's ID is always `http://localhost:8000/api/authors/abc123`. `GET /api/authors/abc123/` returns it, and it stays the same after PUT, even if a different `id` is sent |
 | #4 Public page with my profile information | Page: `/authors/abc123/`. API: `GET /api/authors/abc123/` returns `200` with Jack's profile |
 | #6 Profile page shows my public entries (most recent first) | Page: `/authors/abc123/` lists Jack's public entries, newest first. API: `GET /api/authors/abc123/entries/` (see the Entries API) |

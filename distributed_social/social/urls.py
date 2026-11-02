@@ -9,6 +9,7 @@ urlpatterns = [
     path('signup/', views.signup, name='signup'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('authors/<str:id>/', views.authorprofile, name='authorprofile'),
+    path('api/authors/', views.api_authors, name='api_authors'),
     path('api/authors/<str:id>/', views.api_authorprofile, name='api_authorprofile'),
     path('authors/<str:id>/edit/', views.editprofile, name='editprofile'),
     path('api/authors/<str:id>/edit/', views.api_editprofile, name='api_editprofile'),
