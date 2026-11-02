@@ -117,6 +117,43 @@ class EntryCreateAPITests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(Entry.objects.count(), 0)
 
+    def test_author_can_create_markdown_entry(self):
+        data = {
+            "title": "My CommonMark Post",
+            "description": "Testing CommonMark",
+            "contentType": "text/markdown",
+            "content": "# Hello\n\nThis is **bold** and *italic*.",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+        entry = Entry.objects.first()
+
+        self.assertEqual(entry.contentType, "text/markdown")
+        self.assertEqual(entry.content, data["content"])
+        self.assertEqual(entry.author, self.author.id)
+
+    def test_author_can_create_markdown_entry_with_image_link(self):
+        data = {
+            "title": "Image Link Post",
+            "description": "Testing an image link",
+            "contentType": "text/markdown",
+            "content": "![Python Logo](https://www.python.org/static/img/python-logo.png)",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+        entry = Entry.objects.first()
+
+        self.assertEqual(entry.contentType, "text/markdown")
+        self.assertEqual(entry.content, data["content"])
+
 
 
 class EntryUpdateAPITests(TestCase):

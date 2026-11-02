@@ -107,7 +107,7 @@ class EntryWriteSerializer(serializers.ModelSerializer):
             "content",
             "visibility",
         )
-        # Required Fields
+        # specify which fields are required for creating an entry
         extra_kwargs = {
             "title": {"required": True},
             "contentType": {"required": True},

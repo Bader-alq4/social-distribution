@@ -131,3 +131,288 @@ Greg's serial is `111`, Lara's is `222`. `{greg}` and `{lara}` stand for their p
 | #38 Know followers and following | `GET /api/authors/222/followers/` and `GET /api/authors/111/following/` -> `200` lists |
 | #36 Friends | Both `GET /api/authors/111/following/{lara}/` and `GET /api/authors/222/following/{greg}/` return `200`. There's no friends endpoint; code uses `follows.are_friends(a, b)`, e.g. for friends-only entries |
 | #37 Unfriend | Greg unfollows Lara (#35). Then `GET /api/authors/111/following/{lara}/` -> `404`, so they're no longer friends, while `GET /api/authors/222/following/{greg}/` -> `200`, so Lara still follows Greg |
+
+
+# Entries API
+
+### POST — Create Entry
+
+**Endpoint:** `POST /api/authors/{AUTHOR_SERIAL}/entries/`
+
+**Purpose:** Creates a new entry for a local author. Use POST to create an entry; use PUT instead to edit an existing entry.
+
+**Authentication:** Required. Authors can only create entries under their own accounts. `AUTHOR_SERIAL` is the last part of the author's ID.
+
+**Request fields:**
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | Yes | Entry title |
+| `description` | string | No | Optional description |
+| `contentType` | string | Yes | `text/plain`, `text/markdown`, `image/png;base64`, `image/jpeg;base64`, or `application/base64` |
+| `content` | string | Yes | Text, CommonMark, or base64-encoded image data; cannot be empty |
+| `visibility` | string | Yes | `PUBLIC`, `UNLISTED`, or `FRIENDS` |
+
+**Example 1 — Create a plain-text entry**
+
+Request: `POST /api/authors/abc123/entries/`
+
+```json
+{
+  "title": "My First Post",
+  "description": "Introduction",
+  "contentType": "text/plain",
+  "content": "Hello everyone!",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response:** `201 Created`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/abc123/entries/post456",
+  "author": {
+    "type": "author",
+    "id": "http://localhost:8000/api/authors/abc123",
+    "host": "http://localhost:8000/api/",
+    "displayName": "Jack",
+    "web": "http://localhost:8000/authors/abc123",
+    "github": "",
+    "profileImage": ""
+  },
+  "contentType": "text/plain",
+  "content": "Hello everyone!",
+  "title": "My First Post",
+  "description": "Introduction",
+  "published": "2026-11-01T12:00:00Z",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | URL string | Unique entry ID |
+| `author` | object | Author details: `type` (string, `"author"`), `id` (URL, author ID), `host` (URL, API host), `displayName` (string, display name), `web` (URL, profile page), `github` (URL string, GitHub link or empty), and `profileImage` (URL string, image link or empty) |
+| `contentType` | string | Content format |
+| `content` | string | Saved content |
+| `title` | string | Entry title |
+| `description` | string | Entry description |
+| `published` | datetime string | Creation timestamp |
+| `visibility` | string | Entry visibility |
+
+**Example 2 — Create a CommonMark entry with an image link**
+
+Request: `POST /api/authors/abc123/entries/`
+
+```json
+{
+  "title": "My Weekend",
+  "description": "Weekend activities",
+  "contentType": "text/markdown",
+  "content": "# My Weekend\n\nI played **soccer**!\n\n![Logo](https://www.python.org/static/img/python-logo.png)",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response:** `201 Created`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/abc123/entries/post789",
+  "author": {
+    "type": "author",
+    "id": "http://localhost:8000/api/authors/abc123",
+    "host": "http://localhost:8000/api/",
+    "displayName": "Jack",
+    "web": "http://localhost:8000/authors/abc123",
+    "github": "",
+    "profileImage": ""
+  },
+  "contentType": "text/markdown",
+  "content": "# My Weekend\n\nI played **soccer**!\n\n![Logo](https://www.python.org/static/img/python-logo.png)",
+  "title": "My Weekend",
+  "description": "Weekend activities",
+  "published": "2026-11-01T12:05:00Z",
+  "visibility": "PUBLIC"
+}
+```
+
+**Example 3 — Create an image entry**
+
+Request: `POST /api/authors/abc123/entries/`
+
+```json
+{
+  "title": "My Picture",
+  "description": "A photo",
+  "contentType": "image/png;base64",
+  "content": "iVBORw0KGgoAAAANSUhEUg...",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response:** `201 Created`, returning the created entry with its ID, author, content type, encoded image content, and other entry fields.
+
+The base64 content shown here is shortened for readability.
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Invalid or missing fields, empty content, invalid base64, or `DELETED` visibility |
+| `401 Unauthorized` | User is not logged in |
+| `403 Forbidden` | User attempts to create an entry for another author |
+| `404 Not Found` | Author does not exist |
+
+**Example error — `403 Forbidden`:**
+
+```json
+{
+  "detail": "You cannot create entries for another author."
+}
+```
+
+**Pagination:** Not applicable because POST creates one entry at a time.
+
+### PUT — Edit Entry
+
+**Endpoint:** `PUT /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}`
+
+**Purpose:** Updates an existing entry. Use PUT to fix mistakes or change an entry's content, title, description, or visibility. Use POST instead to create a new entry.
+
+**Full replacement:** PUT updates an existing entry using a complete set of editable fields, rather than a partial update. Include all required fields, even if some values are unchanged. The original entry ID, author, and publication date are preserved.
+
+**Authentication:** Required. Authors can only edit their own entries. Deleted entries cannot be edited.
+
+**Request fields:**
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | Yes | Updated entry title |
+| `description` | string | No | Updated description |
+| `contentType` | string | Yes | `text/plain`, `text/markdown`, or a supported base64 content type |
+| `content` | string | Yes | Updated content; cannot be empty |
+| `visibility` | string | Yes | `PUBLIC`, `UNLISTED`, or `FRIENDS` |
+
+**Example 1 — Edit your own entry**
+
+Request: `PUT /api/authors/abc123/entries/post456`
+
+```json
+{
+  "title": "Updated Soccer Post",
+  "description": "A post about soccer",
+  "contentType": "text/plain",
+  "content": "I love playing soccer with my friends!",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response:** `200 OK`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/abc123/entries/post456",
+  "author": {
+    "type": "author",
+    "id": "http://localhost:8000/api/authors/abc123",
+    "host": "http://localhost:8000/api/",
+    "displayName": "Jack",
+    "web": "http://localhost:8000/authors/abc123",
+    "github": "",
+    "profileImage": ""
+  },
+  "contentType": "text/plain",
+  "content": "I love playing soccer with my friends!",
+  "title": "Updated Soccer Post",
+  "description": "A post about soccer",
+  "published": "2026-11-01T12:00:00Z",
+  "visibility": "PUBLIC"
+}
+```
+
+The entry keeps its original ID and publication date. Its content is updated rather than creating another entry.
+
+**Example 2 — Attempt to edit another author's entry**
+
+Jack sends a PUT request to an entry owned by Justin.
+
+**Response:** `403 Forbidden`
+
+```json
+{
+  "detail": "You cannot modify another author's entry."
+}
+```
+
+The entry remains unchanged.
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Missing or invalid fields, empty content, invalid base64, or invalid visibility |
+| `401 Unauthorized` | User is not authenticated |
+| `403 Forbidden` | User attempts to edit another author's entry |
+| `404 Not Found` | Entry does not exist or has already been deleted |
+
+**Pagination:** Not applicable because PUT updates one entry at a time.
+
+### DELETE — Delete Entry
+
+**Endpoint:** `DELETE /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}`
+
+**Purpose:** Deletes an existing entry. Use DELETE to remove an outdated or unwanted entry. Use PUT instead if the entry only needs editing.
+
+**Authentication:** Required. Authors can only delete their own entries. Entries that have already been deleted cannot be deleted again.
+
+**Request body:** None. The entry is identified by `AUTHOR_SERIAL` and `ENTRY_SERIAL` in the URL.
+
+**Example 1 — Delete your own entry**
+
+Request: `DELETE /api/authors/abc123/entries/post456`
+
+**Response:** `204 No Content`
+
+The entry is soft-deleted by changing its `visibility` to `DELETED`. The entry remains in the database but is no longer accessible to regular users.
+
+The response has no JSON body.
+
+**Example 2 — Attempt to delete another author's entry**
+
+Jack attempts to delete an entry belonging to Justin.
+
+Request: `DELETE /api/authors/abc123/entries/post789`
+
+**Response:** `403 Forbidden`
+
+```json
+{
+  "detail": "You cannot modify another author's entry."
+}
+```
+
+The entry remains unchanged.
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `401 Unauthorized` | User is not authenticated |
+| `403 Forbidden` | User attempts to delete another author's entry |
+| `404 Not Found` | Entry does not exist or has already been deleted |
+
+**Example — Deleting an already-deleted entry**
+
+Response: `404 Not Found`
+
+```json
+{
+  "detail": "Entry not found."
+}
+```
+
+**Pagination:** Not applicable because DELETE operates on one entry at a time.

@@ -110,11 +110,13 @@ def api_returnentries(request, id):
         serializer = EntryWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # the author comes from the logged in account not the request body
+        # save entry inlcluding the logged in author user id
         entry = serializer.save(author=request.user.id)
 
+        # return the response
         return Response(EntrySerializer(entry).data, status=status.HTTP_201_CREATED)
 
+    # GET returns all the author's public entries
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
@@ -141,7 +143,7 @@ def api_updateentry(request, id, entry_id):
             status=status.HTTP_404_NOT_FOUND
         )
 
-    # Soft-delete the entry so it stays in the database.
+    # soft delete the entry so it stays in the database.
     if request.method == 'DELETE':
         if entry.visibility == 'DELETED':
             return Response(
@@ -154,12 +156,13 @@ def api_updateentry(request, id, entry_id):
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    # validate the new data and update the existing entry
+    # PUT updates the entry with the new data
     serializer = EntryWriteSerializer(entry, data=request.data)
     serializer.is_valid(raise_exception=True)
 
     entry = serializer.save(updated=timezone.now())
 
+    # return the updated entry
     return Response(EntrySerializer(entry).data, status=status.HTTP_200_OK)
 
 @api_view(['POST'])
@@ -472,7 +475,7 @@ def entry_list_dispatch(request, author_serial):
 
 # Process the form
 def createentry(request, id):
-    # find the author whose page the user is accessing
+    # find the author whose profile we're creating an entry under
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
     # only the logged in author can create entries on their account
@@ -483,26 +486,27 @@ def createentry(request, id):
         return HttpResponseForbidden("You cannot create entries for another author.")
 
     if request.method == 'POST':
-
         # get the form data
         data = request.POST.copy()
 
         # check whether the user uploaded an image
         image = request.FILES.get('image')
 
+        # process an uploaded image
         if image:
             if image.content_type not in ('image/png', 'image/jpeg'):
                 return render(request, 'createentry.html', {
                     'errors': {'image': 'Only PNG and JPEG images are supported.'}
                 })
 
-            # convert the uploaded image into base64 text
+            # convert the uploaded image into base64 text. Binary image data represented as text
             data['content'] = base64.b64encode(image.read()).decode('ascii')
             data['contentType'] = image.content_type + ';base64'
 
         # validate the submitted form data using the existing serializer
         serializer = EntryWriteSerializer(data=data)
-        
+
+        # save entry data
         if serializer.is_valid():
             serializer.save(author=request.user.id)
 
@@ -512,14 +516,13 @@ def createentry(request, id):
             'errors': serializer.errors
         })
 
-    # GET requests display the empty form.
+    # GET requests display the empty form
     return render(request, 'createentry.html')
 
 def editentry(request, id, entry_id):
-    # find the entry using its full URL ID
+    # find the entry using its full URL ID in the database
     author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
     entry_fqid = author_id + "/entries/" + entry_id
-
     entry = get_object_or_404(Entry, id=entry_fqid)
 
     # only the entry's owner can edit it
@@ -537,6 +540,7 @@ def editentry(request, id, entry_id):
         # validate the edited data using our existing serializer
         serializer = EntryWriteSerializer(entry, data=request.POST)
 
+        # save the updated entry if the data is valid
         if serializer.is_valid():
             serializer.save(updated=timezone.now())
             return redirect('authorprofile', id=id)
@@ -546,7 +550,7 @@ def editentry(request, id, entry_id):
             'errors': serializer.errors
         })
 
-    # GET displays the form with the entry's existing information.
+    # GET requests display the form with the entry's existing data
     return render(request, 'editentry.html', {'entry': entry})
 
 def deleteentry(request, id, entry_id):
@@ -573,6 +577,7 @@ def deleteentry(request, id, entry_id):
         entry.save()
         return redirect('authorprofile', id=id)
 
+    # reject other http methods
     return HttpResponseNotAllowed(['POST'])
 
   
