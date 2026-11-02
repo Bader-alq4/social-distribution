@@ -64,6 +64,17 @@ class GitHubPollerTests(TestCase):
         self.assertIsNone(poll_author(self.author, client=self.client_api))
         self.assertEqual(self.client_api.fetch.call_count, 1)
 
+    def test_force_bypasses_timer_and_etag_but_keeps_duplicate_protection(self):
+        self.baseline()
+        GitHubSyncState.objects.update(next_poll_at=self.now + timedelta(hours=1))
+        self.client_api.fetch.return_value = self.snapshot([self.event()])
+        self.assertIsNone(poll_author(self.author, client=self.client_api))
+        self.client_api.fetch.assert_not_called()
+        self.assertEqual(poll_author(self.author, client=self.client_api, force=True), 1)
+        self.client_api.fetch.assert_called_once_with('owner', etag='')
+        self.assertEqual(poll_author(self.author, client=self.client_api, force=True), 0)
+        self.assertEqual(Entry.objects.count(), 1)
+
     def test_dry_run_rolls_back_entries_and_cursors(self):
         self.baseline()
         state = GitHubSyncState.objects.get()
@@ -133,16 +144,16 @@ class GitHubPollerTests(TestCase):
                                    github='https://github.com/other')
         with TemporaryDirectory() as directory, override_settings(GITHUB_POLL_LOCK=f'{directory}/poll.lock'):
             with patch('social.management.commands.poll_github.poll_author', return_value=2) as poll:
-                call_command('poll_github', author='owner', dry_run=True, stdout=io.StringIO())
+                call_command('poll_github', author='owner', dry_run=True, force=True, stdout=io.StringIO())
                 poll.assert_called_once()
-                self.assertEqual(poll.call_args.kwargs, {'dry_run': True})
+                self.assertEqual(poll.call_args.kwargs, {'dry_run': True, 'force': True})
             with patch('social.management.commands.poll_github.poll_author', side_effect=[GitHubError('offline'), 1]) as poll:
                 call_command('poll_github', stdout=io.StringIO(), stderr=io.StringIO())
                 self.assertEqual(poll.call_count, 2)
             with open(f'{directory}/poll.lock', 'a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 with patch('social.management.commands.poll_github.poll_author') as poll:
-                    call_command('poll_github', stdout=io.StringIO())
+                    call_command('poll_github', force=True, stdout=io.StringIO())
                     poll.assert_not_called()
 
     def test_remote_and_disabled_authors_never_publish(self):
@@ -185,8 +196,8 @@ class GitHubPollerTests(TestCase):
         error = GitHubError('limited', retry_at=self.now + timedelta(hours=1), rate_limited=True)
         with TemporaryDirectory() as directory, override_settings(GITHUB_POLL_LOCK=f'{directory}/poll.lock'):
             with patch('social.management.commands.poll_github.poll_author', side_effect=error) as poll:
-                call_command('poll_github', stdout=io.StringIO(), stderr=io.StringIO())
-                call_command('poll_github', stdout=io.StringIO(), stderr=io.StringIO())
+                call_command('poll_github', force=True, stdout=io.StringIO(), stderr=io.StringIO())
+                call_command('poll_github', force=True, stdout=io.StringIO(), stderr=io.StringIO())
                 self.assertEqual(poll.call_count, 1)
 
 

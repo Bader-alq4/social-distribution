@@ -30,6 +30,17 @@ The dry run fetches real public GitHub data and reports entry counts, but rolls
 back database changes, including event records and polling state. Limit a pass to one author using
 `--author <local-username-or-full-author-ID>`.
 
+For an immediate test fetch, bypass the author's timer and cached ETag:
+
+```sh
+python manage.py poll_github --force --author aidan
+python manage.py poll_github --force --author aidan --dry-run
+```
+
+`--author` is the local username (not the GitHub username). `--force` retains
+signup cutoff filtering, event deduplication, overlap locks, and the shared GitHub
+rate-limit cooldown.
+
 Optionally set `GITHUB_TOKEN` in the scheduler's environment. Only public endpoints
 are queried. Do not place the token in source control or command arguments.
 Without authentication GitHub allows only 60 requests per hour shared by the

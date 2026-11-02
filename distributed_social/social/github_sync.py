@@ -187,7 +187,7 @@ def publish_snapshot(author, username, snapshot, *, polled_at=None, dry_run=Fals
     return count
 
 
-def poll_author(author, *, client=None, dry_run=False):
+def poll_author(author, *, client=None, dry_run=False, force=False):
     """Fetch outside database transactions, then atomically publish a snapshot."""
     from datetime import timedelta
     from django.conf import settings
@@ -198,12 +198,12 @@ def poll_author(author, *, client=None, dry_run=False):
         return None
     state = GitHubSyncState.objects.filter(author=author).first()
     same_account = state is not None and state.github_username == username
-    if same_account and state.next_poll_at and state.next_poll_at > timezone.now():
+    if not force and same_account and state.next_poll_at and state.next_poll_at > timezone.now():
         return None
     started_at = timezone.now()
     try:
         snapshot = (client or GitHubClient()).fetch(
-            username, etag=state.etag if same_account and state.baseline_at == author.date_joined else '',
+            username, etag=state.etag if not force and same_account and state.baseline_at == author.date_joined else '',
         )
         return publish_snapshot(author, username, snapshot, polled_at=started_at, dry_run=dry_run)
     except (GitHubError, ValueError, TypeError) as error:
