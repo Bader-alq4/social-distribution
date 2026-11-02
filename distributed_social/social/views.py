@@ -2,7 +2,7 @@ import base64
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
 from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
@@ -52,6 +52,8 @@ def index(request):
     return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
+    """Render author `id`'s profile page with their entries, most recent first"""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
     # show the owner all their non-deleted entries
@@ -62,20 +64,57 @@ def authorprofile(request, id):
     for entry in entries:
         entry.serial = entry.id.rstrip("/").split("/")[-1]
 
-    return render(request, 'authorprofile.html', {'author': author, 'entries': entries})
+    context = {'author': author, 'entries': entries}
+    
+    if request.user.is_authenticated:
+        if request.user.id == author.id:
+            # the owner sees who follows them, who they follow, and their friends
+            context['followers'] = Author.objects.filter(id__in=follows.followers(author.id))
+            context['following'] = Author.objects.filter(id__in=follows.following(author.id))
+            context['friends'] = Author.objects.filter(id__in=follows.friends(author.id))
+        else:
+            # other authors see a Follow / Unfollow button
+            context['follow_state'] = follows.follow_state(request.user.id, author.id)
+    
+    return render(request, 'authorprofile.html', context)
 
 @login_required
 def editprofile(request, id):
+    """Render the edit profile form for author `id`, only for that author"""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # logged in authors can't edit someone else's profile
     if request.user.pk != author.pk:
         raise PermissionDenied
     return render(request, 'editprofile.html', {'author': author})
 
-@api_view(['GET'])
+@api_view(['GET', 'PUT'])
 def api_authorprofile(request, id):
-    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-    serializer = AuthorSerializer(author)
-    return Response(serializer.data)
+    """
+    GET: return author `id` as a spec-format author object
+    PUT: update author `id`'s profile, only allowed for that author
+    """
+    if request.method == 'GET':
+        # build the author's full URL ID from the serial in the URL
+        author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+        serializer = AuthorSerializer(author)
+        return Response(serializer.data)
+
+    if request.method == 'PUT':
+        author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+        # only the logged in author can edit their own profile
+        if request.user.pk != HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id:
+            return Response({"detail": "You can only edit your own profile."}, status=status.HTTP_403_FORBIDDEN)
+
+        # partial=True only updates the fields that were sent
+        data = request.data.copy()
+        data.pop("id", None)
+        serializer = AuthorSerializer(author, data=data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -93,11 +132,13 @@ def api_returnentries(request, id):
         serializer = EntryWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        # the author comes from the logged in account not the request body
+        # save entry inlcluding the logged in author user id
         entry = serializer.save(author=request.user.id)
 
+        # return the response
         return Response(EntrySerializer(entry).data, status=status.HTTP_201_CREATED)
 
+    # GET returns all the author's public entries
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
     serializer = EntrySerializer(entries, many=True)
     return Response(serializer.data)
@@ -117,7 +158,14 @@ def api_updateentry(request, id, entry_id):
     if request.user.id != entry.author:
         return Response({"detail": "You cannot modify another author's entry."}, status=status.HTTP_403_FORBIDDEN)
 
-    # Soft-delete the entry so it stays in the database.
+    # deleted entries cant be edited or deleted again
+    if entry.visibility == "DELETED":
+        return Response(
+            {"detail": "Entry not found."},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    # soft delete the entry so it stays in the database.
     if request.method == 'DELETE':
         if entry.visibility == 'DELETED':
             return Response(
@@ -130,27 +178,37 @@ def api_updateentry(request, id, entry_id):
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    # validate the new data and update the existing entry
+    # PUT updates the entry with the new data
     serializer = EntryWriteSerializer(entry, data=request.data)
     serializer.is_valid(raise_exception=True)
 
     entry = serializer.save(updated=timezone.now())
 
+    # return the updated entry
     return Response(EntrySerializer(entry).data, status=status.HTTP_200_OK)
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def api_editprofile(request, id):
+    """POST: update the profile of author `id` from the edit profile form, then
+    redirect back to their profile page. Only the logged in author can edit
+    their own profile."""
+    # build the author's full URL ID from the serial in the URL
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+
+    # logged in authors can't edit someone else's profile
     if request.user.pk != author.pk:
         raise PermissionDenied
+
     author.display_name = request.POST['display_name']
     author.description = request.POST['description']
     author.profile_image = request.POST['profile_image']
     author.github = request.POST['github']
     author.save()
     return redirect('authorprofile', id=author.serial)
+
+
 
 # Follows views
 # AUTHOR_SERIAL is the uuid paart of a local author's id
@@ -175,16 +233,22 @@ def get_owner(request, serial):
         return (None, error)
     return author, None
 
-@api_view(["PUT", "DELETE"])
+@api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
 def following_detail(request, serial, foreign_fqid):
     """
+    GET: check if AUTHOR_SERIAL is following FOREIGN_AUTHOR_FQID
     PUT: sends a follow request to FOREIGN_AUTHOR_FQID
     DELETE: unfollow FOREIGN_AUTHOR_FQID
     """
     author, error = get_owner(request, serial)
     if error:
         return error
+    
+    if request.method == "GET":
+        if follows.is_following(author.id, foreign_fqid):
+            return Response(author_json(foreign_fqid))
+        return Response(status=status.HTTP_404_NOT_FOUND)
     
     if request.method == "PUT":
         if not Author.objects.filter(id=foreign_fqid).exists():
@@ -202,13 +266,22 @@ def following_detail(request, serial, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
 
-@api_view(["PUT", "DELETE"])
+@api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
 def followers_detail(request, serial, foreign_fqid):
     """
+    GET: check if FOREIGN_AUTHOR_FQID is a follower of AUTHOR_SERIAL
     PUT: approve FOREIGN_AUTHOR_FQID's follow request
     DELETE: deny the request, or remove the follower
     """
+    if request.method == "GET":
+        # Spec: [local, remote], so any logged-in caller may check this
+        author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
+        author = get_object_or_404(Author, id=author_id)
+        if follows.is_following(foreign_fqid, author.id):
+            return Response(author_json(foreign_fqid))
+        return Response(status=status.HTTP_404_NOT_FOUND)
+    
     author, error = get_owner(request, serial)
     if error:
         return error
@@ -235,6 +308,71 @@ def follow_requests(request, serial):
         "type": "follow_requests",
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def following_list(request, serial):
+    """GET: authors that AUTHOR_SERIAL is following"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "following",
+        "following": [author_json(a) for a in follows.following(author.id)],
+    })
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def followers_list(request, serial):
+    """GET: authors who follow AUTHOR_SERIAL"""
+    author, error = get_owner(request, serial)
+    if error:
+        return error
+    
+    return Response({
+        "type": "followers",
+        "followers": [author_json(a) for a in follows.followers(author.id)],
+    })
+    
+# Follow pages (HTML forms for the follow user stories)
+@login_required
+@require_POST
+def follow_author(request, id):
+    """Send a follow request from the logged-in author to author `id`"""
+    target = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    if target.id != request.user.id:
+        follows.request_follow(request.user.id, target.id)
+    return redirect('authorprofile', id=id)
+
+@login_required
+@require_POST
+def unfollow_author(request, id):
+    """Unfollow author `id`, or cancel a pending follow request"""
+    target = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    follows.unfollow(request.user.id, target.id)
+    return redirect('authorprofile', id=id)
+
+@login_required
+def follow_requests_page(request):
+    """List the logged-in author's pending follow requests"""
+    pending = follows.pending_request(request.user.id)
+    requesters = Author.objects.filter(id__in=pending.values_list("follower", flat=True))
+    return render(request, 'follow_requests.html', {'requesters': requesters})
+
+@login_required
+@require_POST
+def approve_follower(request, id):
+    """Approve the follow request from author `id`"""
+    follows.accept_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    return redirect('follow_requests_page')
+
+@login_required
+@require_POST
+def deny_follower(request, id):
+    """Deny the follow request from author `id`"""
+    follows.remove_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+    return redirect('follow_requests_page')
 
 # Entry Views
 def get_requester_and_admin(request):
@@ -352,9 +490,12 @@ def entry_detail_page(request, id, entry_id):
     entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
     is_owner = requester is not None and requester.id == entry.author
 
+    author = Author.objects.filter(id=entry.author).first()
+
     return render(request, 'entrydetail.html', {
         'entry': entry,
         'is_owner': is_owner,
+        'author_display_name': author.display_name if author else "Unknown Author",
     })
 
 
@@ -416,7 +557,7 @@ def entry_list_dispatch(request, author_serial):
 
 # Process the form
 def createentry(request, id):
-    # find the author whose page the user is accessing
+    # find the author whose profile we're creating an entry under
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
     # only the logged in author can create entries on their account
@@ -427,9 +568,27 @@ def createentry(request, id):
         return HttpResponseForbidden("You cannot create entries for another author.")
 
     if request.method == 'POST':
-        # validate the submitted form data using the existing serializer
-        serializer = EntryWriteSerializer(data=request.POST)
+        # get the form data
+        data = request.POST.copy()
 
+        # check whether the user uploaded an image
+        image = request.FILES.get('image')
+
+        # process an uploaded image
+        if image:
+            if image.content_type not in ('image/png', 'image/jpeg'):
+                return render(request, 'createentry.html', {
+                    'errors': {'image': 'Only PNG and JPEG images are supported.'}
+                })
+
+            # convert the uploaded image into base64 text. Binary image data represented as text
+            data['content'] = base64.b64encode(image.read()).decode('ascii')
+            data['contentType'] = image.content_type + ';base64'
+
+        # validate the submitted form data using the existing serializer
+        serializer = EntryWriteSerializer(data=data)
+
+        # save entry data
         if serializer.is_valid():
             serializer.save(author=request.user.id)
 
@@ -439,14 +598,13 @@ def createentry(request, id):
             'errors': serializer.errors
         })
 
-    # GET requests display the empty form.
+    # GET requests display the empty form
     return render(request, 'createentry.html')
 
 def editentry(request, id, entry_id):
-    # find the entry using its full URL ID
+    # find the entry using its full URL ID in the database
     author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id
     entry_fqid = author_id + "/entries/" + entry_id
-
     entry = get_object_or_404(Entry, id=entry_fqid)
 
     # only the entry's owner can edit it
@@ -464,6 +622,7 @@ def editentry(request, id, entry_id):
         # validate the edited data using our existing serializer
         serializer = EntryWriteSerializer(entry, data=request.POST)
 
+        # save the updated entry if the data is valid
         if serializer.is_valid():
             serializer.save(updated=timezone.now())
             return redirect('authorprofile', id=id)
@@ -473,7 +632,7 @@ def editentry(request, id, entry_id):
             'errors': serializer.errors
         })
 
-    # GET displays the form with the entry's existing information.
+    # GET requests display the form with the entry's existing data
     return render(request, 'editentry.html', {'entry': entry})
 
 def deleteentry(request, id, entry_id):
@@ -500,6 +659,7 @@ def deleteentry(request, id, entry_id):
         entry.save()
         return redirect('authorprofile', id=id)
 
+    # reject other http methods
     return HttpResponseNotAllowed(['POST'])
 
   

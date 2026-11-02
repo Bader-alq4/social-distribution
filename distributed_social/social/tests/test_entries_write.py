@@ -152,6 +152,43 @@ class EntryCreateAPITests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(Entry.objects.count(), 0)
 
+    def test_author_can_create_markdown_entry(self):
+        data = {
+            "title": "My CommonMark Post",
+            "description": "Testing CommonMark",
+            "contentType": "text/markdown",
+            "content": "# Hello\n\nThis is **bold** and *italic*.",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+        entry = Entry.objects.first()
+
+        self.assertEqual(entry.contentType, "text/markdown")
+        self.assertEqual(entry.content, data["content"])
+        self.assertEqual(entry.author, self.author.id)
+
+    def test_author_can_create_markdown_entry_with_image_link(self):
+        data = {
+            "title": "Image Link Post",
+            "description": "Testing an image link",
+            "contentType": "text/markdown",
+            "content": "![Python Logo](https://www.python.org/static/img/python-logo.png)",
+            "visibility": "PUBLIC"
+        }
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+        entry = Entry.objects.first()
+
+        self.assertEqual(entry.contentType, "text/markdown")
+        self.assertEqual(entry.content, data["content"])
+
 
 
 class EntryUpdateAPITests(TestCase):
@@ -339,3 +376,27 @@ class EntryDeleteAPITests(TestCase):
 
         # charlie should not be allowed to delete it
         self.assertEqual(response.status_code, 403)
+
+    def test_cannot_edit_deleted_entry(self):
+        # mark Jacks entry as deleted
+        self.entry.visibility = "DELETED"
+        self.entry.save()
+
+        # Jack tries to edit the deleted entry
+        response = self.client.put(
+            self.url,
+            {
+                "title": "Updated Post",
+                "contentType": "text/plain",
+                "content": "Updated content",
+                "visibility": "PUBLIC"
+            },
+            format="json"
+        )
+
+        # a deleted entry should not be editable
+        self.assertEqual(response.status_code, 404)
+
+        # make sure the entry is still deleted in the database
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.visibility, "DELETED")

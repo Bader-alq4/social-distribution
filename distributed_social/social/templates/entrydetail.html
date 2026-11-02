@@ -1,18 +1,33 @@
+{% extends 'base.html' %}
 {% load markdown_extras %}
-{% include 'auth_navigation.html' %}
 
+{% block title %}{{ entry.title }}{% endblock %}
+
+{% block content %}
 <h1>{{ entry.title }}</h1>
 
-<p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
+<p>By {{ author_display_name }} — {{ entry.published }}</p>
 <p>Visibility: {{ entry.visibility }}</p>
 
+<!--Convert commonMark to HTML-->
 {% if entry.contentType == "text/markdown" %}
-<div>{{ entry.content|render_markdown }}</div>
+    <div>{{ entry.content|render_markdown }}</div>
+
+<!--Browser decodes base64 data and displays image-->
+{% elif entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
+    <img
+        src="data:{{ entry.contentType }},{{ entry.content }}"
+        alt="{{ entry.title }}"
+        style="max-width: 100%; height: auto;"
+    >
+
+<!--Display plain text content-->
 {% else %}
-<p>{{ entry.content }}</p>
+    <p>{{ entry.content }}</p>
 {% endif %}
 
-
+<!--Show edit link if the user is the owner-->
 {% if is_owner %}
 <a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
 {% endif %}
+{% endblock %}

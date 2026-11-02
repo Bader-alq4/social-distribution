@@ -1,4 +1,8 @@
-{% include 'auth_navigation.html' %}
+{% extends 'base.html' %}
+
+{% block title %}Edit Profile{% endblock %}
+
+{% block content %}
 <form method="post" action="{% url 'api_editprofile' id=author.serial %}">
     {% csrf_token %}
 
@@ -20,3 +24,4 @@
     <button type="submit">Save Changes</button>
 
     </form>
+{% endblock %}
