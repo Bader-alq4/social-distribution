@@ -35,5 +35,11 @@ urlpatterns = [
     path("api/authors/<str:author_serial>/entries/<str:entry_serial>", views.entry_detail_dispatch, name="entry_detail"),
     path("api/authors/<str:author_serial>/entries/", views.entry_list_dispatch, name="entry_list"),
     path("authors/<str:id>/entries/", views.entry_list_page, name="entry_list_page"),
-    path("authors/<str:id>/entries/<str:entry_id>/", views.entry_detail_page, name="entry_detail_page"),
+    path("authors/<str:id>/entries/<str:entry_id>/", views.entry_detail_page, name="entry_detail_page"), 
+    path("api/entries/<path:entry_id>/comments/create/", views.create_comment, name="create_comment"),
+    path("api/entries/<path:entry_id>/comments/", views.entry_comments, name="entry_comments"),
+    path("api/comments/<path:comment_id>/likes/", views.like_comment, name="like_comment"),
+    path("authors/<str:id>/entries/<str:entry_id>/comments/", views.comment_section_page, name="comment_section_page"),
+    path("authors/<str:id>/entries/<str:entry_id>/comments/create/", views.create_comment_page, name="create_comment_page"),
+    path("authors/<str:id>/entries/<str:entry_id>/comments/<path:comment_id>/like/", views.like_comment_page, name="like_comment_page"),
 ]

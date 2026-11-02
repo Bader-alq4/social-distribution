@@ -1,0 +1,43 @@
+{% load markdown_extras %}
+{% include 'auth_navigation.html' %}
+
+<h1>{{ entry.title }}</h1>
+
+<p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
+<p>Visibility: {{ entry.visibility }}</p>
+
+{% if entry.contentType == "text/markdown" %}
+<div>{{ entry.content|render_markdown }}</div>
+{% else %}
+<p>{{ entry.content }}</p>
+{% endif %}
+
+<div>
+    <h2>Add a Comment</h2>
+    <form method="post" action="{% url 'create_comment_page' id=entry.author_serial entry_id=entry.entry_serial %}">
+        {% csrf_token %}
+        <textarea name="comment" rows="4" cols="50" required></textarea><br>
+        <input type="submit" value="Submit">
+    </form>
+</div>
+
+<div>
+    <h2>Comments</h2>
+
+    {% for comment in comments %}
+        <div>
+            <p>{{ comment.author_display_name }}</p>
+            <p>{{ comment.comment }}</p>
+            <p>{{ comment.published }}</p>
+            <p>Likes: {{ comment.likes_count }}</p>
+            <form method="post" action="{% url 'like_comment_page' id=entry.author_serial entry_id=entry.entry_serial comment_id=comment.id %}">
+                {% csrf_token %}
+                <input type="submit" value="Like">
+            </form>
+        </div>
+    {% empty %}
+        <p>No comments yet.</p>
+    {% endfor %}
+</div>
+
+<a href="{% url 'entry_detail_page' id=entry.author_serial entry_id=entry.entry_serial %}"> Back </a>
