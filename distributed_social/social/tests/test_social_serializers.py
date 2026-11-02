@@ -101,3 +101,39 @@ class SocialSerializerTests(TestCase):
         author = serializer.save()
         self.assertFalse(author.has_usable_password())
         self.assertFalse(author.is_active)
+
+    def test_public_profile_import_without_username_gets_unique_inactive_account(self):
+        payload = {'displayName': 'Remote Author', 'profileImage': 'https://example.com/a.png'}
+        imported = []
+        for _ in range(2):
+            serializer = AuthorSerializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            author = serializer.save()
+            imported.append(author)
+            self.assertFalse(author.has_usable_password())
+            self.assertFalse(author.is_active)
+            self.assertNotIn('username', AuthorSerializer(author).data)
+        self.assertNotEqual(imported[0].username, imported[1].username)
+
+    def test_profile_update_cannot_change_login_username(self):
+        serializer = AuthorSerializer(self.author, data={'username': 'renamed'}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        self.author.refresh_from_db()
+        self.assertEqual(self.author.username, 'alice')
+
+    def test_author_serializer_only_accepts_public_profile_fields(self):
+        serializer = AuthorSerializer(data={
+            'displayName': 'Imported', 'profileImage': 'https://example.com/a.png',
+            'username': 'alice', 'password': 'secret', 'is_active': True,
+            'is_staff': True, 'is_superuser': True,
+        })
+        self.assertEqual(set(serializer.fields), {'id', 'displayName', 'profileImage', 'github'})
+        serializer.is_valid(raise_exception=True)
+        self.assertEqual(set(serializer.validated_data), {'display_name', 'profile_image'})
+        author = serializer.save()
+        self.assertNotEqual(author.username, 'alice')
+        self.assertFalse(author.has_usable_password())
+        self.assertFalse(author.is_active)
+        self.assertFalse(author.is_staff)
+        self.assertFalse(author.is_superuser)

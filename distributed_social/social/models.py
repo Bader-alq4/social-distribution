@@ -98,6 +98,9 @@ class Following(models.Model):
     follower = models.URLField(max_length=MAX_URL_LEN)
     following = models.URLField(max_length=MAX_URL_LEN)
 
+    class Meta:
+        indexes = [models.Index(fields=['following', 'accepted'], name='follow_target_accepted_idx')]
+
 class Entry(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
@@ -111,6 +114,12 @@ class Entry(models.Model):
     updated = models.DateTimeField(default=timezone.now)
     visibility = models.CharField(max_length=16, choices=VisibilityType.choices, default=VisibilityType.PUBLIC)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['author', '-published'], name='entry_author_published_idx'),
+            models.Index(fields=['visibility', '-published'], name='entry_public_published_idx'),
+        ]
+
     def save(self, *args, **kwargs):
         if not self.id:
             if not self.author:
@@ -121,7 +130,7 @@ class Entry(models.Model):
 
 class Comment(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
-    entry = models.URLField(max_length=MAX_URL_LEN)
+    entry = models.URLField(max_length=MAX_URL_LEN, db_index=True)
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
     contentType = models.CharField(max_length=24, choices=ContentType.choices)
     comment = models.TextField()
@@ -138,7 +147,7 @@ class Comment(models.Model):
 class Like(models.Model):
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
     author = models.URLField(max_length=MAX_URL_LEN)
-    object = models.URLField(max_length=MAX_URL_LEN)
+    object = models.URLField(max_length=MAX_URL_LEN, db_index=True)
     published = models.DateTimeField(default=timezone.now)
 
     def save(self, *args, **kwargs):
@@ -148,3 +157,24 @@ class Like(models.Model):
             self.id = _createLikeFqid(self.author)
 
         super().save(*args, **kwargs)
+
+
+class GitHubSyncState(models.Model):
+    author = models.OneToOneField(Author, on_delete=models.CASCADE, related_name='github_sync')
+    github_username = models.CharField(max_length=39)
+    baseline_at = models.DateTimeField(null=True, blank=True)
+    etag = models.CharField(max_length=512, blank=True)
+    last_successful_poll = models.DateTimeField(null=True, blank=True)
+    next_poll_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+
+
+class GitHubImportedEvent(models.Model):
+    author = models.ForeignKey(Author, on_delete=models.CASCADE, related_name='github_events')
+    event_id = models.CharField(max_length=128)
+    entry = models.OneToOneField(Entry, null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['author', 'event_id'], name='unique_author_github_event'),
+        ]

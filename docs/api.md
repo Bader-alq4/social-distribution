@@ -416,3 +416,316 @@ Response: `404 Not Found`
 ```
 
 **Pagination:** Not applicable because DELETE operates on one entry at a time.
+
+# Authors API
+
+Code: `api_authors`, `api_authorprofile`, `api_editprofile`, `authorprofile` and `editprofile` in `social/views.py`. Tests: `social/tests/test_authors.py`, `social/tests/tests_profile_permissions.py`.
+
+### GET — List Authors
+
+**Endpoint:** `GET /api/authors/`
+
+**Purpose:** Returns the authors hosted on this node, one page at a time, e.g. so another node can discover who lives here. Use GET on `/api/authors/{AUTHOR_SERIAL}/` instead to get one author.
+
+**Authentication:** Not required. Only active (admin-approved) local authors are listed; accounts waiting for approval and remote authors are not.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `page` | integer | No | Which page to return, counting from 1. Defaults to `1` |
+| `size` | integer | No | How many authors per page. Defaults to `10` |
+
+Authors are ordered by when their account was created, oldest first, so pages stay stable. If `page` or `size` isn't a positive number, the default is used.
+
+**Example 1 — Get the first page**
+
+Request: `GET /api/authors/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "type": "authors",
+  "authors": [
+    {
+      "id": "http://localhost:8000/api/authors/abc123",
+      "displayName": "Jack",
+      "profileImage": "https://i.imgur.com/k7XVwpB.jpeg",
+      "github": "https://github.com/jack",
+      "type": "author",
+      "host": "http://localhost:8000/api/",
+      "web": "http://localhost:8000/authors/abc123"
+    },
+    {
+      "id": "http://localhost:8000/api/authors/def456",
+      "displayName": "Justin",
+      "profileImage": "",
+      "github": "",
+      "type": "author",
+      "host": "http://localhost:8000/api/",
+      "web": "http://localhost:8000/authors/def456"
+    }
+  ]
+}
+```
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | string | Always `"authors"` |
+| `authors` | list of objects | The authors on this page, each with the same fields as GET Author Profile below. Empty if the page is past the end |
+
+**Example 2 — Get a specific page**
+
+Request: `GET /api/authors/?page=10&size=5`
+
+**Response:** `200 OK` with authors 46 to 50 (the 10th group of 5).
+
+**Example 3 — Ask for a page past the end**
+
+There are only 2 authors.
+
+Request: `GET /api/authors/?page=5&size=1`
+
+**Response:** `200 OK`
+
+```json
+{
+  "type": "authors",
+  "authors": []
+}
+```
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `405 Method Not Allowed` | A method other than GET was used |
+
+**Pagination:** Paginated with `page` and `size`, as described above. To get every author, keep increasing `page` until `authors` is empty.
+
+### GET — Get Author Profile
+
+**Endpoint:** `GET /api/authors/{AUTHOR_SERIAL}/`
+
+**Purpose:** Returns a single author's profile, e.g. to show their name, picture, and GitHub link. Use PUT instead to change your own profile.
+
+**Authentication:** Not required. Anyone can view a profile, logged in or not. `AUTHOR_SERIAL` is the last part of the author's ID; it is generated when the account is created and never changes.
+
+**Request body:** None. The author is identified by `AUTHOR_SERIAL` in the URL.
+
+**Example 1 — Get an author's profile**
+
+Request: `GET /api/authors/abc123/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/abc123",
+  "displayName": "Jack",
+  "profileImage": "https://i.imgur.com/k7XVwpB.jpeg",
+  "github": "https://github.com/jack",
+  "type": "author",
+  "host": "http://localhost:8000/api/",
+  "web": "http://localhost:8000/authors/abc123"
+}
+```
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | URL string | The author's unique full ID; it never changes |
+| `displayName` | string | Name to show in the UI |
+| `profileImage` | URL string | Profile picture link, or empty |
+| `github` | URL string | GitHub profile link, or empty |
+| `type` | string | Always `"author"` |
+| `host` | URL string | API root of the author's node |
+| `web` | URL string | The author's HTML profile page |
+
+**Example 2 — Get an author with no picture or GitHub**
+
+Request: `GET /api/authors/def456/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/def456",
+  "displayName": "Justin",
+  "profileImage": "",
+  "github": "",
+  "type": "author",
+  "host": "http://localhost:8000/api/",
+  "web": "http://localhost:8000/authors/def456"
+}
+```
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `404 Not Found` | No author has that `AUTHOR_SERIAL` |
+| `405 Method Not Allowed` | A method other than GET or PUT was used |
+
+**Pagination:** Not applicable because GET returns one author.
+
+### PUT — Edit Author Profile
+
+**Endpoint:** `PUT /api/authors/{AUTHOR_SERIAL}/`
+
+**Purpose:** Updates your own profile. Use PUT from code or other clients; in the browser, use the edit profile page instead (see the POST endpoint below).
+
+**Authentication:** Required. Authors can only edit their own profile.
+
+**Request fields:** Send any of these as JSON. Only the fields you send are changed.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `displayName` | string | No | New display name |
+| `profileImage` | URL string | No | New profile picture link |
+| `github` | URL string | No | New GitHub profile link |
+
+`id` is ignored if sent, so an author's ID cannot be changed. `description` is not part of the author object, so it can only be changed on the edit profile page.
+
+**Example 1 — Change your display name**
+
+Request: `PUT /api/authors/abc123/`
+
+```json
+{
+  "displayName": "Jack Smith"
+}
+```
+
+**Response:** `200 OK`
+
+```json
+{
+  "id": "http://localhost:8000/api/authors/abc123",
+  "displayName": "Jack Smith",
+  "profileImage": "https://i.imgur.com/k7XVwpB.jpeg",
+  "github": "https://github.com/jack",
+  "type": "author",
+  "host": "http://localhost:8000/api/",
+  "web": "http://localhost:8000/authors/abc123"
+}
+```
+
+The response is the updated author, with the same fields as GET. Fields that were not sent keep their old values.
+
+**Example 2 — Change your picture and GitHub**
+
+Request: `PUT /api/authors/abc123/`
+
+```json
+{
+  "profileImage": "https://i.imgur.com/new.png",
+  "github": "https://github.com/jacksmith"
+}
+```
+
+**Response:** `200 OK`, with `profileImage` and `github` updated.
+
+**Example 3 — Attempt to edit another author's profile**
+
+Justin attempts to edit Jack's profile.
+
+Request: `PUT /api/authors/abc123/`
+
+```json
+{
+  "displayName": "Hacked"
+}
+```
+
+**Response:** `403 Forbidden`
+
+```json
+{
+  "detail": "You can only edit your own profile."
+}
+```
+
+The profile remains unchanged.
+
+**Example 4 — Send an invalid URL**
+
+Request: `PUT /api/authors/abc123/`
+
+```json
+{
+  "github": "not a url"
+}
+```
+
+**Response:** `400 Bad Request`
+
+```json
+{
+  "github": ["Enter a valid URL."]
+}
+```
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | A field is invalid, e.g. not a URL |
+| `403 Forbidden` | User is not logged in, or is editing another author's profile |
+| `404 Not Found` | No author has that `AUTHOR_SERIAL` |
+
+**Pagination:** Not applicable because PUT updates one author at a time.
+
+### POST — Edit Profile Form
+
+**Endpoint:** `POST /api/authors/{AUTHOR_SERIAL}/edit/`
+
+**Purpose:** Local endpoint used by the edit profile page (`/authors/{AUTHOR_SERIAL}/edit/`). Use PUT instead from code.
+
+**Authentication:** Required. Authors can only edit their own profile, and the form's CSRF token must be sent.
+
+**Request fields:** Sent as form fields, not JSON. All four are required.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `display_name` | string | Yes | New display name |
+| `description` | string | Yes | New bio; may be empty |
+| `profile_image` | URL string | Yes | New profile picture link; may be empty |
+| `github` | URL string | Yes | New GitHub profile link; may be empty |
+
+**Example 1 — Submit the edit profile form**
+
+Request: `POST /api/authors/abc123/edit/` with `display_name=Jack Smith&description=Hi!&profile_image=&github=`
+
+**Response:** `302 Found`, redirecting to `/authors/abc123/`, which shows the updated profile.
+
+**Example 2 — Attempt to submit another author's form**
+
+Justin submits the form for Jack's profile.
+
+**Response:** `403 Forbidden`. The profile remains unchanged.
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `403 Forbidden` | User is not logged in, is editing another author's profile, or the CSRF token is missing |
+| `404 Not Found` | No author has that `AUTHOR_SERIAL` |
+| `405 Method Not Allowed` | A method other than POST was used |
+
+**Pagination:** Not applicable because the form updates one author at a time.
+
+### User story examples
+
+| Story | How it works |
+|---|---|
+| #3 Host multiple authors on my node | `GET /api/authors/` lists every approved author on the node, `?page=2&size=10` gets the next 10 |
+| #2 Consistent identity per node | Jack's ID is always `http://localhost:8000/api/authors/abc123`. `GET /api/authors/abc123/` returns it, and it stays the same after PUT, even if a different `id` is sent |
+| #4 Public page with my profile information | Page: `/authors/abc123/`. API: `GET /api/authors/abc123/` returns `200` with Jack's profile |
+| #6 Profile page shows my public entries (most recent first) | Page: `/authors/abc123/` lists Jack's public entries, newest first. API: `GET /api/authors/abc123/entries/` (see the Entries API) |
+| #7 Edit my profile: name, description, picture, and GitHub | `PUT /api/authors/abc123/` with `{"displayName": "Jack Smith"}` returns `200`. Description is edited on the edit profile page |
+| #8 Manage my profile in the web browser | Page: `/authors/abc123/edit/` submits to `POST /api/authors/abc123/edit/`, which redirects back to `/authors/abc123/` |

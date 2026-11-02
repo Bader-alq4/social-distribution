@@ -65,7 +65,7 @@ class AuthorTests(TestCase):
         self.assertContains(response, 'Owner')
         self.assertContains(response, 'Owner bio')
         self.assertContains(response, 'https://github.com/owner')
-        self.assertContains(response, 'https://example.com/owner.png')
+        self.assertContains(response, 'src="https://example.com/owner.png"')
 
         data = self.client.get(self.api_url).json()
         self.assertEqual(data['type'], 'author')
@@ -130,3 +130,23 @@ class AuthorTests(TestCase):
         self.owner.refresh_from_db()
         self.assertEqual(self.owner.display_name, 'Browser Name')
         self.assertEqual(self.owner.description, 'Browser bio')
+
+
+    def test_list_authors_paginated(self):
+        """User story: As a node admin, I want to host multiple authors on my node,
+        so I can have a friendly online community."""
+        Author.objects.create_user(username='pending', display_name='Pending', is_active=False)
+        url = reverse('api_authors')
+
+        # every active author is listed, oldest account first; unapproved ones are hidden
+        data = self.client.get(url).json()
+        self.assertEqual(data['type'], 'authors')
+        self.assertEqual([a['displayName'] for a in data['authors']], ['Owner', 'Other'])
+
+        # page and size pick which authors come back
+        data = self.client.get(url, {'page': 2, 'size': 1}).json()
+        self.assertEqual([a['id'] for a in data['authors']], [self.other.id])
+
+        # a page past the end is empty, and bad values fall back to the defaults
+        self.assertEqual(self.client.get(url, {'page': 5, 'size': 1}).json()['authors'], [])
+        self.assertEqual(len(self.client.get(url, {'page': 'x', 'size': 'y'}).json()['authors']), 2)

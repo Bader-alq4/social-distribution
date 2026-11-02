@@ -1,16 +1,18 @@
 import base64
 from django.shortcuts import get_object_or_404, redirect, render
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
-from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Like
+from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Comment, Like
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
 from django.utils import timezone
 from django.http import HttpResponseForbidden, Http404, HttpResponseNotAllowed 
 from .serializers import (
@@ -20,13 +22,14 @@ from .serializers import (
     FollowingSerializer,
     NestedAuthorField,
     EntryReadSerializer,
+    CommentSerializer,
     LikeSerializer,
 )
-from . import follows, likes
+from . import follows, comments, likes 
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
-from .utils import rebuild_fqid, rebuild_author_fqid
+from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid
 from .visibility import visible_to, can_view_entry
 
 # Create your views here.
@@ -58,13 +61,8 @@ def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
     # show the owner all their non-deleted entries
-    if request.user.is_authenticated and request.user.id == author.id:
-        entries = Entry.objects.filter(
-            author=author.id
-        ).exclude(visibility="DELETED").order_by('-published')
-
-    else:
-        entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
+    requester, is_admin = get_requester_and_admin(request)
+    entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
 
     # get the serial number from each entry's full URL ID
     for entry in entries:
@@ -121,6 +119,34 @@ def api_authorprofile(request, id):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+@api_view(['GET'])
+def api_authors(request):
+    """GET: return a page of the active authors on this node, using the
+    `page` and `size` query parameters (defaults 1 and 10)"""
+    # only local authors that have been approved by an admin
+    authors = Author.objects.filter(
+        id__startswith=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX, is_active=True,
+    ).order_by('date_joined', 'id')
+
+    # fall back to the defaults if page or size aren't positive numbers
+    try:
+        size = max(int(request.query_params.get('size', 10)), 1)
+    except ValueError:
+        size = 10
+    try:
+        page = max(int(request.query_params.get('page', 1)), 1)
+    except ValueError:
+        page = 1
+
+    # a page past the end is empty instead of repeating the last page
+    paginator = Paginator(authors, size)
+    page_authors = paginator.page(page).object_list if page <= paginator.num_pages else []
+
+    return Response({
+        "type": "authors",
+        "authors": AuthorSerializer(page_authors, many=True).data,
+    })
 
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -315,6 +341,171 @@ def follow_requests(request, serial):
         "follow_requests": FollowingSerializer(pending, many=True).data,
     })
 
+# Comments views
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def entry_comments(request, entry_id):
+    try:
+        visible_comments = comments.get_comments(
+            request.user.id,
+            entry_id
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = CommentSerializer(visible_comments, many=True)
+
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def create_comment(request, entry_id):
+    content = request.data.get("comment")
+    content_type = request.data.get("contentType")
+
+    if not content or not content_type:
+        return Response(
+            {"detail": "Comment and contentType are required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if content_type not in dict(ContentType.choices):
+        return Response(
+            {"detail": "Invalid contentType."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        comment = comments.create_comment(
+            request.user.id,
+            entry_id,
+            content,
+            content_type
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = CommentSerializer(comment)
+
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def like_comment(request, comment_id):
+    try:
+        like, created = comments.like_comment(
+            request.user.id,
+            comment_id
+        )
+    except Comment.DoesNotExist as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    serializer = LikeSerializer(like)
+
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+
+    return Response(serializer.data, status=code)
+
+def comment_section_page(request, id, entry_id):
+    """Render the comment section for an entry."""
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    entry.author_serial = entry.author.rstrip("/").split("/")[-1]
+    entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
+
+    comments_list = Comment.objects.filter(
+        entry=entry_fqid
+    ).order_by("-published")
+
+    author_ids = [comment.author for comment in comments_list]
+    authors = Author.objects.filter(id__in=author_ids)
+
+    author_names = {
+        author.id: author.display_name for author in authors
+    }
+
+    for comment in comments_list:
+        comment.author_display_name = author_names.get(
+            comment.author, comment.author
+        )
+        comment.likes_count = Like.objects.filter(
+            object=comment.id
+        ).count()
+
+    return render(request, 'commentsection.html', {
+        'entry': entry,
+        'comments': comments_list,
+    })
+
+def create_comment_page(request, id, entry_id):
+    if request.method == "POST":
+        entry_fqid = rebuild_fqid(id, entry_id)
+
+        content = request.POST.get("comment")
+
+        # Create the comment using your existing helper
+        try:
+            comment = comments.create_comment(
+                request.user.id,
+                entry_fqid,
+                content
+            )
+        except ValueError as e:
+            return HttpResponse(str(e), status=400)
+        # Then redirect back to the comment section
+        return redirect('comment_section_page', id=id, entry_id=entry_id)
+
+    # Handle invalid requests or missing comment text
+    return HttpResponse("Invalid request", status=400)
+
+@login_required
+def like_comment_page(request, id, entry_id, comment_id):
+    if request.method != "POST":
+        return HttpResponse("Invalid request", status=400)
+
+    entry_fqid = rebuild_fqid(id, entry_id)
+    entry = get_object_or_404(Entry, pk=entry_fqid)
+
+    requester, is_admin = get_requester_and_admin(request)
+    if not can_view_entry(requester, entry, is_admin):
+        raise Http404("Entry not found.")
+
+    get_object_or_404(
+        Comment,
+        pk=comment_id,
+        entry=entry_fqid
+    )
+
+    try:
+        comments.like_comment(request.user.id, comment_id)
+    except ValueError as e:
+        return HttpResponse(str(e), status=400)
+
+    return redirect(
+        'comment_section_page',
+        id=id,
+        entry_id=entry_id
+    )
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def following_list(request, serial):
@@ -388,6 +579,59 @@ def get_requester_and_admin(request):
     is_admin = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
     return requester, is_admin
 
+def stream_queryset(request):
+    requester, is_admin = get_requester_and_admin(request)
+    return visible_to(Entry.objects.all(), requester, is_admin = False)
+
+@api_view(['GET'])
+def stream_api(request):
+    return entries_response(paginate_entries(stream_queryset(request), request))
+
+@api_view(['GET'])
+def stream_page(request):
+    page_obj = decorate_for_template(paginate_entries(stream_queryset(request), request))
+    return render(request, 'stream.html', {'page_obj': page_obj})
+
+@api_view(['GET'])
+def browse_page(request):
+    public_entries = Entry.objects.filter(visibility=VisibilityType.PUBLIC)
+    page_obj = decorate_for_template(paginate_entries(public_entries, request))
+    return render(request, 'browse.html', {'page_obj': page_obj})
+
+DEFAULT_PAGE_SIZE = 10
+MAX_PAGE_SIZE = 100
+
+def parse_page_size(request):
+    raw = request.GET.get('size',DEFAULT_PAGE_SIZE)
+    try:
+        psize = int(raw)
+    except ValueError:
+        psize = DEFAULT_PAGE_SIZE
+    
+    if psize < 1:
+        psize = DEFAULT_PAGE_SIZE
+    return min(psize, MAX_PAGE_SIZE)
+
+def paginate_entries(queryset, request):
+    ordered = queryset.order_by("-published")
+    paginator = Paginator(ordered, parse_page_size(request))
+    return paginator.get_page(request.GET.get("page", 1))
+
+def entries_response(page_obj):
+    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+
+def decorate_for_template(page_obj):
+    author_ids = set(e.author for e in page_obj.object_list)
+    author_names = Author.objects.filter(id__in=author_ids)
+    auth_map = {a.id: a.display_name for a in author_names}
+    
+    for entry in page_obj.object_list:
+        entry.author_serial = serial_from_fqid(entry.author)
+        entry.entry_serial = serial_from_fqid(entry.id)
+        entry.author_display_name = auth_map.get(entry.author, "Unknown Author")
+
+    return page_obj
+
 def entry_detail(request, author_serial, entry_serial):
     """Return a single entry as JSON if the requester is allowed to view it,
     otherwise 404."""
@@ -427,10 +671,8 @@ def entry_browse(request):
     queryset = queryset.filter(visibility=VisibilityType.PUBLIC)
     queryset = queryset.order_by('-published')
 
-    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
-    page_obj = paginator.get_page(request.GET.get("page", 1))
+    return entries_response(paginate_entries(queryset, request))
 
-    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
 
 def entry_detail_page(request, id, entry_id):
     """Render a single entry's HTML page if the requester is allowed to view it, otherwise 404"""
@@ -621,10 +863,18 @@ def deleteentry(request, id, entry_id):
     return HttpResponseNotAllowed(['POST'])
 
   
-@require_http_methods(['GET'])
+@staff_member_required
+@permission_required('social.change_author', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
 def admin_verify_users(req):
+    if req.method == 'POST':
+        author = get_object_or_404(Author, pk=req.POST.get('author_id', ''))
+        author.is_active = True
+        author.save(update_fields=['is_active'])
+        messages.success(req, f'{author.display_name} has been activated.')
+        return redirect('admin_verify_users')
+
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
-    print('wtf')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
 
 # Likes
