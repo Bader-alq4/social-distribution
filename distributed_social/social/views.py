@@ -53,15 +53,11 @@ def index(request):
 
 def authorprofile(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-<<<<<<< Updated upstream
-    entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
-=======
 
     # show the owner all their non-deleted entries
     requester, is_admin = get_requester_and_admin(request)
     entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
 
->>>>>>> Stashed changes
 
     # get the serial number from each entry's full URL ID
     for entry in entries:
@@ -262,6 +258,11 @@ def stream_page(request):
     page_obj = decorate_for_template(paginate_entries(stream_queryset(request), request))
     return render(request, 'stream.html', {'page_obj': page_obj})
 
+@api_view(['GET'])
+def browse_page(request):
+    public_entries = Entry.objects.filter(visibility=VisibilityType.PUBLIC)
+    page_obj = decorate_for_template(paginate_entries(public_entries, request))
+    return render(request, 'browse.html', {'page_obj': page_obj})
 
 DEFAULT_PAGE_SIZE = 10
 MAX_PAGE_SIZE = 100
@@ -336,10 +337,8 @@ def entry_browse(request):
     queryset = queryset.filter(visibility=VisibilityType.PUBLIC)
     queryset = queryset.order_by('-published')
 
-    paginator = Paginator(queryset, int(request.GET.get("size", 10)))
-    page_obj = paginator.get_page(request.GET.get("page", 1))
+    return entries_response(paginate_entries(queryset, request))
 
-    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
 
 def entry_detail_page(request, id, entry_id):
     """Render a single entry's HTML page if the requester is allowed to view it, otherwise 404"""

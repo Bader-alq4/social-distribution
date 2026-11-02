@@ -1,19 +1,11 @@
 <nav aria-label="Account">
     {% if user.is_authenticated %}
-<<<<<<< Updated upstream
-        <a href="{% url 'authorprofile' id=user.serial %}">My profile</a>
-        <form action="{% url 'logout' %}" method="post">
-            {% csrf_token %}
-            <button type="submit">Log out</button>
-        </form>
-=======
     <a href="{% url 'authorprofile' id=user.serial %}">My profile</a>
     <a href="{% url 'follow_requests_page' %}">Follow requests</a>
     <form action="{% url 'logout' %}" method="post">
         {% csrf_token %}
         <button type="submit">Log out</button>
     </form>
->>>>>>> Stashed changes
     {% else %}
     <a href="{% url 'signup' %}">Sign up</a>
     <form action="{% url 'login' %}" method="get">
@@ -21,4 +13,6 @@
     </form>
     {% endif %}
     <a href="{% url 'stream_page' %}">Stream</a>
+    <a href="{% url 'browse_page' %}">Browse</a>
+
 </nav>

@@ -143,13 +143,30 @@ class EntryReadViewTests(TestCase):
         page_2_ids = {e["id"] for e in page_2.json()["entries"]}
         self.assertEqual(page_1_ids.intersection(page_2_ids), set())
 
-    # Test Entry Browse, node-wide browse always excludes UNLISTED, even for a follower
-    def test_entry_browse_excludes_unlisted_for_everyone(self):
+    # Test Entry Browse, combines public entries from every author and never shows non-PUBLIC ones
+    def test_entry_browse_aggregates_authors_and_excludes_non_public(self):
+        d_entries = {}
+        for visibility in [VisibilityType.PUBLIC, VisibilityType.UNLISTED, VisibilityType.FRIENDS]:
+            d_entries[visibility] = Entry.objects.create(
+                author=self.author_d.pk,
+                title=f"D {visibility}",
+                content="Test entry",
+                contentType=ContentType.PLAIN,
+                visibility=visibility,
+            )
+
         self.client.force_login(self.author_c)  # c is a follower of a, would see UNLISTED via entry_list
         response = self.client.get(self._browse_url())
         self.assertEqual(response.status_code, 200)
-        returned_visibilities = {e["visibility"] for e in response.json()["entries"]}
-        self.assertEqual(returned_visibilities, {"PUBLIC"})
+        data = response.json()["entries"]
+
+        self.assertEqual({e["author"]["id"] for e in data}, {self.author_a.pk, self.author_d.pk})
+        self.assertTrue(all(e["visibility"] == "PUBLIC" for e in data))
+        ids = {e["id"] for e in data}
+        self.assertNotIn(d_entries[VisibilityType.UNLISTED].id, ids)
+        self.assertNotIn(d_entries[VisibilityType.FRIENDS].id, ids)
+        self.assertNotIn(self.entries[VisibilityType.DELETED].id, ids)
+
 
     # Test Entry Image, returns raw bytes with the correct Content-Type
     def test_entry_image_returns_raw_bytes(self):

@@ -61,12 +61,12 @@ class EntryStreamTests(TestCase):
     def _context_ids(self, response):
         return {e.id for e in response.context["page_obj"]}
 
-    # ---- Item 1 (stories 6-7) ----
+    # Tests for stream
     def test_stream_api_matrix(self):
         cases = [
             (self.author_a, {PUBLIC, UNLISTED, FRIENDS}),
-            (self.author_b, {PUBLIC, UNLISTED, FRIENDS}),  # story 6
-            (self.author_c, {PUBLIC, UNLISTED}),           # story 7
+            (self.author_b, {PUBLIC, UNLISTED, FRIENDS}),
+            (self.author_c, {PUBLIC, UNLISTED}),           
             (self.author_d, {PUBLIC}),
             (None, {PUBLIC}),
             (self.admin, {PUBLIC}),  # admin follows nobody, and DELETED must not appear
@@ -76,7 +76,8 @@ class EntryStreamTests(TestCase):
                 response = self._get_stream(requester)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(self._visibilities_of(response), expected)
-
+    
+    # Test stream excludes non-friends friends-only entries
     def test_stream_excludes_non_friend_friends_only(self):
         d_friends = Entry.objects.create(
             author=self.author_d.pk, title="D friends", content="x",
@@ -85,11 +86,13 @@ class EntryStreamTests(TestCase):
         response = self._get_stream(self.author_b)
         self.assertNotIn(d_friends.id, self._ids_of(response))
 
+    # Test pending follows grant nothing
     def test_pending_follow_grants_nothing(self):
         Following.objects.create(follower=self.author_d.pk, following=self.author_a.pk, accepted=False)
         response = self._get_stream(self.author_d)
         self.assertNotIn(self.entries[UNLISTED].id, self._ids_of(response))
 
+    # Test stream order and pagination
     def test_stream_order_and_pagination(self):
         now = timezone.now()
         for i in range(12):
@@ -106,12 +109,15 @@ class EntryStreamTests(TestCase):
         self.assertEqual(published, sorted(published, reverse=True))
         self.assertEqual({e["id"] for e in page1} & {e["id"] for e in page2}, set())
 
+    # Test stream bad size falls back
     def test_stream_bad_size_falls_back(self):
         for raw in ["0", "abc", "-1"]:
             with self.subTest(size=raw):
                 response = self._get_stream(None, f"?size={raw}")
                 self.assertEqual(response.status_code, 200)
 
+
+    # Test stream page matches API
     def test_stream_page_matches_api(self):
         self._login_as(self.author_b)
         response = self.client.get(reverse("stream_page"))
@@ -122,7 +128,7 @@ class EntryStreamTests(TestCase):
         response = self.client.get(reverse("stream_page"))
         self.assertNotIn(self.entries[FRIENDS].id, self._context_ids(response))
 
-    # ---- Item 5 (story 8) ----
+    # Test that stranger and anonymous stream includes public entries
     def test_stranger_and_anonymous_stream_includes_public(self):
         for requester in [self.author_d, None]:
             with self.subTest(requester=requester.username if requester else "anonymous"):
@@ -131,12 +137,37 @@ class EntryStreamTests(TestCase):
                 self.assertNotIn(self.entries[UNLISTED].id, ids)
                 self.assertNotIn(self.entries[FRIENDS].id, ids)
 
+    # Test brand new author sees public
     def test_brand_new_author_sees_public(self):
         author_e = Author.objects.create_user(username="author_e", password="x", display_name="E", is_active=True)
         ids = self._ids_of(self._get_stream(author_e))
         self.assertIn(self.entries[PUBLIC].id, ids)
 
-    # ---- Item 2a ----
+    # Test browse page public only for everyone
+    def test_browse_page_public_only_for_everyone(self):
+        d_public = Entry.objects.create(
+            author=self.author_d.pk, title="D public", content="x",
+            contentType=ContentType.PLAIN, visibility=PUBLIC,
+        )
+        Entry.objects.create(
+            author=self.author_d.pk, title="D friends", content="x",
+            contentType=ContentType.PLAIN, visibility=FRIENDS,
+        )
+        expected = {self.entries[PUBLIC].id, d_public.id}
+        # B is A's friend, so this checks friendship doesn't leak FRIENDS entries into browse
+        for requester in [None, self.author_b]:
+            with self.subTest(requester=requester.username if requester else "anonymous"):
+                self._login_as(requester)
+                response = self.client.get(reverse("browse_page"))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self._context_ids(response), expected)
+
+    # Test browse api bad size
+    def test_browse_api_bad_size(self):
+        response = self.client.get(reverse("entry_browse_page") + "?size=0")
+        self.assertEqual(response.status_code, 200)
+
+    # Test profile matrix
     def test_profile_matrix(self):
         cases = [
             (self.author_a, {PUBLIC, UNLISTED, FRIENDS}),
@@ -154,6 +185,7 @@ class EntryStreamTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual({e.visibility for e in response.context["entries"]}, expected)
 
+    # Test staff owner has no delete button on deleted entry
     def test_staff_owner_has_no_delete_button_on_deleted_entry(self):
         self.author_a.is_staff = True
         self.author_a.save()

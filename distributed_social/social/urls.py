@@ -28,6 +28,7 @@ urlpatterns = [
     path("stream/", views.stream_page, name="stream_page"),
     path("api/authors/<str:author_serial>/entries/<str:entry_serial>/image", views.entry_image, name="entry_image"),
     path("api/entries/", views.entry_browse, name="entry_browse_page"), 
+    path("entries/", views.browse_page, name="browse_page"),
     path('authors/<str:id>/entries/new/', views.createentry, name='createentry'),
     path('authors/<str:id>/entries/<str:entry_id>/edit/', views.editentry, name='editentry'),
     path('authors/<str:id>/entries/<str:entry_id>/delete/', views.deleteentry, name='deleteentry'),
