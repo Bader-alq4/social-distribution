@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.views.decorators.http import require_http_methods, require_POST
 from .forms import SignUpForm
 from django.core.exceptions import PermissionDenied
-from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX
+from .models import Author, Entry, HOST_PREFIX, API_PREFIX, AUTHORS_PREFIX, Like
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -21,7 +21,7 @@ from .serializers import (
     NestedAuthorField,
     EntryReadSerializer,
 )
-from . import follows
+from . import follows, likes
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
@@ -444,12 +444,15 @@ def entry_detail_page(request, id, entry_id):
     entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
     is_owner = requester is not None and requester.id == entry.author
 
+    likes_count = Like.objects.filter(object=entry.id).count()
+
     author = Author.objects.filter(id=entry.author).first()
 
     return render(request, 'entrydetail.html', {
         'entry': entry,
         'is_owner': is_owner,
         'author_display_name': author.display_name if author else "Unknown Author",
+        'likes_count': likes_count,
     })
 
 
@@ -622,3 +625,52 @@ def admin_verify_users(req):
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
     print('wtf')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
+
+# Likes
+@login_required
+def like_entry_page(request, id, entry_id):
+    if request.method != "POST":
+        return HttpResponse("Invalid request", status=400)
+
+    entry_fqid = rebuild_fqid(id, entry_id)
+
+    try:
+        like, created = likes.like_entry(
+            request.user.id,
+            entry_fqid
+        )
+    except Entry.DoesNotExist as e:
+        return HttpResponse(str(e), status=404)
+    except ValueError as e:
+        return HttpResponse(str(e), status=400)
+
+    return redirect(
+        'entry_detail_page',
+        id=id,
+        entry_id=entry_id
+    )
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def entry_likes(request, id, entry_serial):
+    """Get all likes on an entry."""
+    entry_fqid = rebuild_fqid(id, entry_serial)
+
+    try:
+        all_likes = likes.get_likes(request.user.id, entry_fqid)
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = LikeSerializer(all_likes, many=True)
+
+    return Response({
+        "type": "likes",
+        "id": request.build_absolute_uri(),
+        "page_number": 1,
+        "size": 50,
+        "count": all_likes.count(),
+        "src": serializer.data[:50]
+    }, status=status.HTTP_200_OK)

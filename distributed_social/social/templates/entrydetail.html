@@ -26,6 +26,13 @@
     <p>{{ entry.content }}</p>
 {% endif %}
 
+<!--Display likes-->
+<p>Likes: {{ likes_count }}</p>
+<form method="post" action="{% url 'like_entry_page' id=entry.author_serial entry_id=entry.entry_serial %}">
+    {% csrf_token %}
+    <input type="submit" value="Like">
+</form>
+
 <!--Show edit link if the user is the owner-->
 {% if is_owner %}
 <a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
