@@ -81,6 +81,7 @@
             {% if user.is_authenticated and user.pk == author.pk %}
             <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
 
+            <!--If user is authenticated, show delete option-->
             <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
                 {% csrf_token %}
                 <button type="submit">Delete</button>
