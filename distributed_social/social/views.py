@@ -818,22 +818,58 @@ def editentry(request, id, entry_id):
     if entry.visibility == "DELETED":
         raise Http404("Entry not found.")
 
+    # check if the existing entry is a PNG or JPEG image
+    is_image = entry.contentType in ("image/png;base64", "image/jpeg;base64")
+
     if request.method == 'POST':
+        # make a copy of the form data so we can modify it
+        data = request.POST.copy()
+
+        if is_image:
+            # check if the user uploaded a replacement image
+            image = request.FILES.get('image')
+
+            if image:
+                # reject files that are not PNG or JPEG
+                if image.content_type not in ("image/png", "image/jpeg"):
+                    return render(request, 'editentry.html', {
+                        'entry': entry,
+                        'is_image': is_image,
+                        'errors': {'image': ['Only PNG and JPEG images are supported.']}
+                    })
+
+                # convert the replacement image to Base64
+                data['content'] = base64.b64encode(image.read()).decode('ascii')
+
+                # save the new image's content type
+                data['contentType'] = image.content_type + ';base64'
+
+            else:
+                # keep the original image if no replacement was uploaded
+                data['content'] = entry.content
+                data['contentType'] = entry.contentType
+
         # validate the edited data using our existing serializer
-        serializer = EntryWriteSerializer(entry, data=request.POST)
+        serializer = EntryWriteSerializer(entry, data=data)
 
         # save the updated entry if the data is valid
         if serializer.is_valid():
             serializer.save(updated=timezone.now())
             return redirect('authorprofile', id=id)
 
+        # redisplay the form with validation errors if the data is invalid
         return render(request, 'editentry.html', {
             'entry': entry,
+            'is_image': is_image,
             'errors': serializer.errors
         })
 
     # GET requests display the form with the entry's existing data
-    return render(request, 'editentry.html', {'entry': entry})
+    return render(request, 'editentry.html', {
+        'entry': entry,
+        'is_image': is_image
+    })
+
 
 def deleteentry(request, id, entry_id):
     # find the entry using its full URL ID
