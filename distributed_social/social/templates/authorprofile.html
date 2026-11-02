@@ -26,7 +26,6 @@
             <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
             <span class="badge">{{ entry.visibility }}</span>
 
-
             <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
                 {% csrf_token %}
                 <button type="submit">Delete</button>

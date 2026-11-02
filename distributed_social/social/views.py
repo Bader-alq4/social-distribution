@@ -58,7 +58,6 @@ def authorprofile(request, id):
     requester, is_admin = get_requester_and_admin(request)
     entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
 
-
     # get the serial number from each entry's full URL ID
     for entry in entries:
         entry.serial = entry.id.rstrip("/").split("/")[-1]
