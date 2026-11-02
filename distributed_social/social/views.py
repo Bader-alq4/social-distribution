@@ -120,6 +120,34 @@ def api_authorprofile(request, id):
         serializer.save()
         return Response(serializer.data)
 
+@api_view(['GET'])
+def api_authors(request):
+    """GET: return a page of the active authors on this node, using the
+    `page` and `size` query parameters (defaults 1 and 10)"""
+    # only local authors that have been approved by an admin
+    authors = Author.objects.filter(
+        id__startswith=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX, is_active=True,
+    ).order_by('date_joined', 'id')
+
+    # fall back to the defaults if page or size aren't positive numbers
+    try:
+        size = max(int(request.query_params.get('size', 10)), 1)
+    except ValueError:
+        size = 10
+    try:
+        page = max(int(request.query_params.get('page', 1)), 1)
+    except ValueError:
+        page = 1
+
+    # a page past the end is empty instead of repeating the last page
+    paginator = Paginator(authors, size)
+    page_authors = paginator.page(page).object_list if page <= paginator.num_pages else []
+
+    return Response({
+        "type": "authors",
+        "authors": AuthorSerializer(page_authors, many=True).data,
+    })
+
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
@@ -477,8 +505,7 @@ def like_comment_page(request, id, entry_id, comment_id):
         id=id,
         entry_id=entry_id
     )
-    
-=======
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def following_list(request, serial):
