@@ -52,16 +52,9 @@ def index(request):
     return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
-    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-<<<<<<< Updated upstream
-    entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
-=======
-
     # show the owner all their non-deleted entries
     requester, is_admin = get_requester_and_admin(request)
     entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
-
->>>>>>> Stashed changes
 
     # get the serial number from each entry's full URL ID
     for entry in entries:
