@@ -729,3 +729,71 @@ Justin submits the form for Jack's profile.
 | #6 Profile page shows my public entries (most recent first) | Page: `/authors/abc123/` lists Jack's public entries, newest first. API: `GET /api/authors/abc123/entries/` (see the Entries API) |
 | #7 Edit my profile: name, description, picture, and GitHub | `PUT /api/authors/abc123/` with `{"displayName": "Jack Smith"}` returns `200`. Description is edited on the edit profile page |
 | #8 Manage my profile in the web browser | Page: `/authors/abc123/edit/` submits to `POST /api/authors/abc123/edit/`, which redirects back to `/authors/abc123/` |
+
+# Comments and Likes API
+
+## Endpoints
+
+### Get Comments on an Entry
+
+**Endpoint:** `GET /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}/comments`
+
+**View:** `entry_comments`
+
+**Description:** Retrieves comments associated with an entry.
+
+**Response:** `200 OK` with a Comments collection.
+
+The collection includes:
+- `type`: `"comments"`
+- `id`: Collection identifier
+- `web`: Web URL for the collection
+- `page_number`: Current page number
+- `size`: Number of comments per page
+- `count`: Total number of comments
+- `src`: List of Comment objects on the current page
+
+**Pagination:** Defaults to 5 comments per page. The `page` and `size` query parameters can be used to request a different page and page size.
+
+### Get Likes on an Entry
+
+**Endpoint:** `GET /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}/likes`
+
+**View:** `entry_likes`
+
+**Description:** Retrieves likes associated with an entry.
+
+**Response:** `200 OK` with a Likes collection.
+
+The collection includes:
+- `type`: `"likes"`
+- `id`: Collection identifier
+- `web`: Web URL for the collection
+- `page_number`: Current page number
+- `size`: Number of likes per page
+- `count`: Total number of likes
+- `src`: List of Like objects on the current page
+
+**Pagination:** Defaults to 50 likes per page. The `page` and `size` query parameters can be used to request a different page and page size.
+
+### Get Likes on a Comment
+
+**Endpoint:** `GET /api/authors/{AUTHOR_SERIAL}/commented/{COMMENT_SERIAL}/likes`
+
+**View:** `comment_likes`
+
+**Description:** Retrieves likes associated with a specific comment.
+
+**Response:** `200 OK` with a Likes collection.
+
+**Pagination:** Defaults to 50 likes per page. The `page` and `size` query parameters can be used to request a different page and page size.
+
+### Like a Comment
+
+**Endpoint:** `POST /api/comments/{COMMENT_ID}/likes/`
+
+**View:** `like_comment`
+
+**Description:** Creates a like on a comment.
+
+**Response:** Returns the Like object. Returns `201 Created` for a new like and `200 OK` if the like already exists.
