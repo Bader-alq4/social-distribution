@@ -1,0 +1,2 @@
+# Persistent polling lock and shared GitHub rate-limit cooldown.
+.github-poll.lock

@@ -1,0 +1,4 @@
+# Replace /srv/distributed-social with your checkout, and the virtualenv path
+# with your deployment's Python. Install this line with crontab -e.
+# Provide GITHUB_TOKEN through the scheduler's environment if desired.
+*/5 * * * * cd /srv/distributed-social/distributed_social && /srv/distributed-social/venv/bin/python manage.py poll_github >> /srv/distributed-social/github-poll.log 2>&1

@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -135,3 +136,11 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+# GitHub activity is automatically imported for active authors with a GitHub URL.
+# The token is optional, but increases the shared API request budget.
+GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', '')
+GITHUB_POLL_INTERVAL = 300
+GITHUB_RETRY_INTERVAL = 900
+GITHUB_REQUEST_TIMEOUT = 15
+GITHUB_POLL_LOCK = BASE_DIR / '.github-poll.lock'
