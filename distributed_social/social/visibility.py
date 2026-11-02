@@ -56,7 +56,7 @@ def can_view_entry(requester, entry, is_admin):
     if entry.visibility == VisibilityType.PUBLIC:
         return True
 
-    # Unlisted entries are viewable by followers
+    # Unlisted entries are viewable by anyone holding the link
     if entry.visibility == VisibilityType.UNLISTED:
         return True
 
