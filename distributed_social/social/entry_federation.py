@@ -19,3 +19,14 @@ def resend_edited_entry(entry, send_entry):
     # send the edited entry to each inbox
     for inbox_url in inboxes:
         send_entry(entry, inbox_url)
+
+
+def resend_deleted_entry(entry, send_entry):
+    """sends a deleted entry to its previous inboxes"""
+
+    # get the inboxes that received this entry before
+    inboxes = get_previous_inboxes(entry)
+
+    # notify each inbox that the entry was deleted
+    for inbox_url in inboxes:
+        send_entry(entry, inbox_url)
