@@ -158,3 +158,5 @@ GITHUB_POLL_INTERVAL = 300
 GITHUB_RETRY_INTERVAL = 900
 GITHUB_REQUEST_TIMEOUT = 15
 GITHUB_POLL_LOCK = BASE_DIR / '.github-poll.lock'
+
+NODE_HOST = os.environ.get('NODE_HOST', 'http://localhost:8000').rstrip('/') + '/'
