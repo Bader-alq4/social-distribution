@@ -8,10 +8,12 @@ from django.utils import timezone
 from django.contrib.auth.models import AbstractUser
 import uuid
 
+from django.conf import settings
+
 from .managers import AuthorManager
 
 # TODO: read this from some kind of node config file
-HOST_PREFIX = "http://localhost:8000/"
+HOST_PREFIX = settings.NODE_HOST 
 API_PREFIX = "api/"
 ENTRY_PREFIX = "entries/"
 AUTHORS_PREFIX = "authors/"
