@@ -8,8 +8,25 @@ Authors: Samantha Anders,
 from .models import Comment, Like, Following, Author, Entry
 from .follows import are_friends
 
+def _require_entry_access(author_id, entry_id):
+    """Check the parent entry before creating any interaction."""
+    try:
+        entry = Entry.objects.get(pk=entry_id)
+    except Entry.DoesNotExist:
+        raise ValueError("Entry not found.")
+    if not (
+        entry.visibility in ("PUBLIC", "UNLISTED")
+        or (entry.visibility == "FRIENDS" and (
+            author_id == entry.author or are_friends(author_id, entry.author)
+        ))
+    ):
+        raise ValueError("Entry not found.")
+
 def create_comment(author_id, entry_id, content, content_type="text/plain"):
     "leave a comment on someone's post"
+    _require_entry_access(author_id, entry_id)
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Comment content is required.")
     return Comment.objects.create(author=author_id, entry=entry_id, comment = content, contentType=content_type)
 
 
@@ -20,6 +37,7 @@ def like_comment(author_id, comment_id):
     except Comment.DoesNotExist:
         raise Comment.DoesNotExist("This comment does not exist.")
 
+    _require_entry_access(author_id, comment.entry)
     return Like.objects.get_or_create(
         author=author_id,
         object=comment.id

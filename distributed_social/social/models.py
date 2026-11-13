@@ -101,7 +101,10 @@ class Following(models.Model):
     following = models.URLField(max_length=MAX_URL_LEN)
 
     class Meta:
-        indexes = [models.Index(fields=['following', 'accepted'], name='follow_target_accepted_idx')]
+        indexes = [
+            models.Index(fields=['following', 'accepted'], name='follow_target_accepted_idx'),
+            models.Index(fields=['follower', 'accepted'], name='follow_source_accepted_idx'),
+        ]
 
 class Entry(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
@@ -162,6 +165,12 @@ class Comment(models.Model):
     contentType = models.CharField(max_length=24, choices=ContentType.choices)
     comment = models.TextField()
     published = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['author', '-published'], name='comment_author_published_idx'),
+            models.Index(fields=['entry', '-published', '-id'], name='comment_entry_page_idx'),
+        ]
     
     def save(self, *args, **kwargs):
         if not self.id:
@@ -176,6 +185,12 @@ class Like(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     object = models.URLField(max_length=MAX_URL_LEN, db_index=True)
     published = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['author', '-published'], name='like_author_published_idx'),
+            models.Index(fields=['object', '-published', '-id'], name='like_object_page_idx'),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.id:
