@@ -130,6 +130,31 @@ class Entry(models.Model):
 
         super().save(*args, **kwargs)
 
+class EntryRecipient(models.Model):
+    """track outisde inboxes that have received an entry."""
+
+    # connect each delivery to the entry that was sent
+    entry = models.ForeignKey(
+        Entry,
+        on_delete=models.CASCADE,
+        related_name="deliveries"
+    )
+
+    # store the remote inbox where the entry was delivered
+    inbox_url = models.URLField(max_length=MAX_URL_LEN)
+
+    # record when the entry was first delivered
+    sent_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        # prevent duplicate records for the same entry and inbox
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "inbox_url"],
+                name="unique_entry_delivery"
+            )
+        ]
+
 class Comment(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     entry = models.URLField(max_length=MAX_URL_LEN, db_index=True)
