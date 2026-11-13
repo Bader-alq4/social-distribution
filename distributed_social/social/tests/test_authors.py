@@ -4,7 +4,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from social.models import API_PREFIX, AUTHORS_PREFIX, HOST_PREFIX, Author, Entry
+from social.models import API_PREFIX, AUTHORS_PREFIX, HOST_PREFIX, Author, Comment, Entry, Like
+from django.conf import settings
 
 
 class AuthorTests(TestCase):
@@ -150,3 +151,30 @@ class AuthorTests(TestCase):
         # a page past the end is empty, and bad values fall back to the defaults
         self.assertEqual(self.client.get(url, {'page': 5, 'size': 1}).json()['authors'], [])
         self.assertEqual(len(self.client.get(url, {'page': 'x', 'size': 'y'}).json()['authors']), 2)
+
+    def test_objects_identified_by_full_node_url(self):
+        """As a node admin, I want the API objects (authors, entries, etc.)
+          to be identified by their full URL, to prevent collisions with other node's numbering schemes."""
+
+        # host comes from this node's configuration, not the request
+        self.assertEqual(HOST_PREFIX, settings.NODE_HOST)
+
+        # every object's ID is a full URL that starts with this node's address
+        entry = Entry.objects.filter(author=self.owner.id).first()
+        comment = Comment.objects.create(
+            author=self.other.id, entry=entry.id, comment='hi', contentType='text/plain',
+        )
+        like = Like.objects.create(author=self.other.id, object=entry.id)
+        self.assertTrue(self.owner.id.startswith(HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX))
+        self.assertTrue(entry.id.startswith(self.owner.id + '/entries/'))
+        self.assertTrue(comment.id.startswith(self.other.id + '/commented/'))
+        self.assertTrue(like.id.startswith(self.other.id + '/liked/'))
+
+        # two authors on the same node never share an ID
+        self.assertNotEqual(self.owner.id, self.other.id)
+
+        # the API returns the same full URLs
+        data = self.client.get(self.api_url).json()
+        self.assertEqual(data['id'], self.owner.id)
+        self.assertEqual(data['host'], HOST_PREFIX + API_PREFIX)
+        self.assertTrue(data['web'].startswith(HOST_PREFIX))

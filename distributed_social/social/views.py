@@ -25,11 +25,11 @@ from .serializers import (
     CommentSerializer,
     LikeSerializer,
 )
-from . import follows, comments 
+from . import follows, comments, likes
 from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
-from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid
+from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry
 
 # Create your views here.
@@ -168,11 +168,11 @@ def api_returnentries(request, id):
         entry = serializer.save(author=request.user.id)
 
         # return the response
-        return Response(EntrySerializer(entry).data, status=status.HTTP_201_CREATED)
+        return Response(EntrySerializer(entry, context={'request': request}).data, status=status.HTTP_201_CREATED)
 
     # GET returns all the author's public entries
     entries = Entry.objects.filter(author=author.id,visibility="PUBLIC").order_by('-published')
-    serializer = EntrySerializer(entries, many=True)
+    serializer = EntrySerializer(entries, many=True, context={'request': request})
     return Response(serializer.data)
 
 def api_updateentry(request, id, entry_id):
@@ -217,7 +217,7 @@ def api_updateentry(request, id, entry_id):
     entry = serializer.save(updated=timezone.now())
 
     # return the updated entry
-    return Response(EntrySerializer(entry).data, status=status.HTTP_200_OK)
+    return Response(EntrySerializer(entry, context={'request': request}).data, status=status.HTTP_200_OK)
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
@@ -344,7 +344,7 @@ def follow_requests(request, serial):
 # Comments views
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
-def entry_comments(request, entry_id):
+def entry_comments_legacy(request, entry_id):
     try:
         visible_comments = comments.get_comments(
             request.user.id,
@@ -585,7 +585,7 @@ def stream_queryset(request):
 
 @api_view(['GET'])
 def stream_api(request):
-    return entries_response(paginate_entries(stream_queryset(request), request))
+    return entries_response(paginate_entries(stream_queryset(request), request), request)
 
 @api_view(['GET'])
 def stream_page(request):
@@ -617,8 +617,9 @@ def paginate_entries(queryset, request):
     paginator = Paginator(ordered, parse_page_size(request))
     return paginator.get_page(request.GET.get("page", 1))
 
-def entries_response(page_obj):
-    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+def entries_response(page_obj, request):
+    return Response({'entries': EntryReadSerializer(page_obj.object_list, many=True,
+                                                    context={'request': request}).data})
 
 def decorate_for_template(page_obj):
     author_ids = set(e.author for e in page_obj.object_list)
@@ -642,7 +643,20 @@ def entry_detail(request, author_serial, entry_serial):
     if not can_view_entry(requester, entry, is_admin):
         return Response(status=status.HTTP_404_NOT_FOUND)
 
-    return Response(EntryReadSerializer(entry).data)
+    return Response(EntryReadSerializer(entry, context={'request': request}).data)
+
+@api_view(['GET'])
+def entry_detail_by_fqid(request, entry_fqid):
+    """GET [local]: return the entry whose full URL ID is ENTRY_FQID (percent-encoded
+    in the path), using the same visibility rules as /api/authors/{A}/entries/{E}.
+    Missing and hidden entries get the same 404 so existence isn't revealed."""
+    entry = Entry.objects.filter(pk=normalize_fqid(entry_fqid)).first()
+
+    requester, is_admin = get_requester_and_admin(request)
+    if entry is None or not can_view_entry(requester, entry, is_admin):
+        return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    return Response(EntryReadSerializer(entry, context={'request': request}).data)
 
 def entry_list(request, author_serial):
     """Return a paginated, visibility-filtered list of a given author's
@@ -658,7 +672,7 @@ def entry_list(request, author_serial):
     paginator = Paginator(queryset, int(request.GET.get("size", 10)))
     page_obj = paginator.get_page(request.GET.get("page", 1))
 
-    return Response({"entries": [EntryReadSerializer(entry).data for entry in page_obj]})
+    return entries_response(page_obj, request)
 
 
 @api_view(['GET'])
@@ -671,7 +685,7 @@ def entry_browse(request):
     queryset = queryset.filter(visibility=VisibilityType.PUBLIC)
     queryset = queryset.order_by('-published')
 
-    return entries_response(paginate_entries(queryset, request))
+    return entries_response(paginate_entries(queryset, request), request)
 
 
 def entry_detail_page(request, id, entry_id):
@@ -687,12 +701,15 @@ def entry_detail_page(request, id, entry_id):
     entry.entry_serial = entry.id.rstrip("/").split("/")[-1]
     is_owner = requester is not None and requester.id == entry.author
 
+    likes_count = Like.objects.filter(object=entry.id).count()
+
     author = Author.objects.filter(id=entry.author).first()
 
     return render(request, 'entrydetail.html', {
         'entry': entry,
         'is_owner': is_owner,
         'author_display_name': author.display_name if author else "Unknown Author",
+        'likes_count': likes_count,
     })
 
 
@@ -815,22 +832,58 @@ def editentry(request, id, entry_id):
     if entry.visibility == "DELETED":
         raise Http404("Entry not found.")
 
+    # check if the existing entry is a PNG or JPEG image
+    is_image = entry.contentType in ("image/png;base64", "image/jpeg;base64")
+
     if request.method == 'POST':
+        # make a copy of the form data so we can modify it
+        data = request.POST.copy()
+
+        if is_image:
+            # check if the user uploaded a replacement image
+            image = request.FILES.get('image')
+
+            if image:
+                # reject files that are not PNG or JPEG
+                if image.content_type not in ("image/png", "image/jpeg"):
+                    return render(request, 'editentry.html', {
+                        'entry': entry,
+                        'is_image': is_image,
+                        'errors': {'image': ['Only PNG and JPEG images are supported.']}
+                    })
+
+                # convert the replacement image to Base64
+                data['content'] = base64.b64encode(image.read()).decode('ascii')
+
+                # save the new image's content type
+                data['contentType'] = image.content_type + ';base64'
+
+            else:
+                # keep the original image if no replacement was uploaded
+                data['content'] = entry.content
+                data['contentType'] = entry.contentType
+
         # validate the edited data using our existing serializer
-        serializer = EntryWriteSerializer(entry, data=request.POST)
+        serializer = EntryWriteSerializer(entry, data=data)
 
         # save the updated entry if the data is valid
         if serializer.is_valid():
             serializer.save(updated=timezone.now())
             return redirect('authorprofile', id=id)
 
+        # redisplay the form with validation errors if the data is invalid
         return render(request, 'editentry.html', {
             'entry': entry,
+            'is_image': is_image,
             'errors': serializer.errors
         })
 
     # GET requests display the form with the entry's existing data
-    return render(request, 'editentry.html', {'entry': entry})
+    return render(request, 'editentry.html', {
+        'entry': entry,
+        'is_image': is_image
+    })
+
 
 def deleteentry(request, id, entry_id):
     # find the entry using its full URL ID
@@ -873,3 +926,103 @@ def admin_verify_users(req):
 
     inactive = Author.objects.filter(is_active=False).order_by('date_joined')
     return render(req, 'admin/quick_verify.html', {'inactive_authors': inactive})
+
+
+def _collection_entry(request, entry_id):
+    entry = get_object_or_404(Entry, pk=entry_id)
+    requester, is_admin = get_requester_and_admin(request)
+    if entry.visibility == VisibilityType.DELETED or not can_view_entry(requester, entry, is_admin):
+        raise Http404('Entry not found.')
+    return entry
+
+
+def _collection_response(request, kind, target_id, web):
+    from rest_framework.exceptions import ValidationError
+    from .entry_collections import COMMENT_PAGE_SIZE, LIKE_PAGE_SIZE, collection_page, likes_for
+    from .models import Comment
+    from .serializers import CommentsSerializer, LikesSerializer
+
+    default_size = COMMENT_PAGE_SIZE if kind == 'comments' else LIKE_PAGE_SIZE
+    try:
+        page = int(request.GET.get('page', 1))
+        size = int(request.GET.get('size', default_size))
+    except (TypeError, ValueError):
+        raise ValidationError('Page and size must be positive integers.')
+    if page < 1 or size < 1:
+        raise ValidationError('Page and size must be positive integers.')
+    queryset = Comment.objects.filter(entry=target_id) if kind == 'comments' else likes_for(target_id)
+    data = collection_page(queryset, kind, target_id, web, page_number=page, size=min(size, MAX_PAGE_SIZE))
+    serializer = CommentsSerializer if kind == 'comments' else LikesSerializer
+    return Response(serializer(data, context={'request': request}).data)
+
+
+@api_view(['GET'])
+def entry_comments(request, author_serial, entry_serial):
+    from .entry_collections import web_url
+    entry = _collection_entry(request, rebuild_fqid(author_serial, entry_serial))
+    return _collection_response(request, 'comments', entry.id, web_url(entry.id))
+
+
+@api_view(['GET'])
+def entry_likes(request, author_serial, entry_serial):
+    from .entry_collections import web_url
+    entry = _collection_entry(request, rebuild_fqid(author_serial, entry_serial))
+    return _collection_response(request, 'likes', entry.id, web_url(entry.id))
+
+
+@api_view(['GET'])
+def comment_likes(request, author_serial, comment_serial):
+    from .entry_collections import web_url
+    from .models import Comment
+    comment_id = rebuild_author_fqid(author_serial).rstrip('/') + '/commented/' + comment_serial
+    comment = get_object_or_404(Comment, pk=comment_id)
+    entry = _collection_entry(request, comment.entry)
+    return _collection_response(request, 'likes', comment.id, web_url(entry.id))
+# Likes
+@login_required
+def like_entry_page(request, id, entry_id):
+    if request.method != "POST":
+        return HttpResponse("Invalid request", status=400)
+
+    entry_fqid = rebuild_fqid(id, entry_id)
+
+    try:
+        like, created = likes.like_entry(
+            request.user.id,
+            entry_fqid
+        )
+    except Entry.DoesNotExist as e:
+        return HttpResponse(str(e), status=404)
+    except ValueError as e:
+        return HttpResponse(str(e), status=400)
+
+    return redirect(
+        'entry_detail_page',
+        id=id,
+        entry_id=entry_id
+    )
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def entry_likes_legacy(request, id, entry_serial):
+    """Get all likes on an entry."""
+    entry_fqid = rebuild_fqid(id, entry_serial)
+
+    try:
+        all_likes = likes.get_likes(request.user.id, entry_fqid)
+    except ValueError as e:
+        return Response(
+            {"detail": str(e)},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    serializer = LikeSerializer(all_likes, many=True)
+
+    return Response({
+        "type": "likes",
+        "id": request.build_absolute_uri(),
+        "page_number": 1,
+        "size": 50,
+        "count": all_likes.count(),
+        "src": serializer.data[:50]
+    }, status=status.HTTP_200_OK)

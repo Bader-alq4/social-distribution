@@ -8,10 +8,12 @@ from django.utils import timezone
 from django.contrib.auth.models import AbstractUser
 import uuid
 
+from django.conf import settings
+
 from .managers import AuthorManager
 
 # TODO: read this from some kind of node config file
-HOST_PREFIX = "http://localhost:8000/"
+HOST_PREFIX = settings.NODE_HOST 
 API_PREFIX = "api/"
 ENTRY_PREFIX = "entries/"
 AUTHORS_PREFIX = "authors/"
@@ -128,6 +130,31 @@ class Entry(models.Model):
 
         super().save(*args, **kwargs)
 
+class EntryRecipient(models.Model):
+    """track outisde inboxes that have received an entry."""
+
+    # connect each delivery to the entry that was sent
+    entry = models.ForeignKey(
+        Entry,
+        on_delete=models.CASCADE,
+        related_name="deliveries"
+    )
+
+    # store the remote inbox where the entry was delivered
+    inbox_url = models.URLField(max_length=MAX_URL_LEN)
+
+    # record when the entry was first delivered
+    sent_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        # prevent duplicate records for the same entry and inbox
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry", "inbox_url"],
+                name="unique_entry_delivery"
+            )
+        ]
+
 class Comment(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     entry = models.URLField(max_length=MAX_URL_LEN, db_index=True)
@@ -162,6 +189,7 @@ class Like(models.Model):
 class GitHubSyncState(models.Model):
     author = models.OneToOneField(Author, on_delete=models.CASCADE, related_name='github_sync')
     github_username = models.CharField(max_length=39)
+    # Signup cutoff used by the last successful snapshot (also validates its ETag).
     baseline_at = models.DateTimeField(null=True, blank=True)
     etag = models.CharField(max_length=512, blank=True)
     last_successful_poll = models.DateTimeField(null=True, blank=True)

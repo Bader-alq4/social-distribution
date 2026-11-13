@@ -17,6 +17,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--author', help='Limit to a local username or full author ID.')
+        parser.add_argument('--force', action='store_true',
+                            help='Bypass author polling timers and ETags; retain locks and shared rate-limit cooldowns.')
         parser.add_argument('--dry-run', action='store_true', help='Fetch and preview counts without database changes.')
 
     def handle(self, *args, **options):
@@ -41,7 +43,7 @@ class Command(BaseCommand):
                 if options['author'] and options['author'] not in (author.username, author.id):
                     continue
                 try:
-                    count = poll_author(author, dry_run=options['dry_run'])
+                    count = poll_author(author, dry_run=options['dry_run'], force=options['force'])
                     if count is not None:
                         total += count
                         self.stdout.write(f'{author.username}: {count} new entries')
