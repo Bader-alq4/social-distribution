@@ -7,8 +7,12 @@ from django.db import models
 from django.utils import timezone
 from django.contrib.auth.models import AbstractUser
 import uuid
+from urllib.parse import urlsplit, urlunsplit
 
 from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 
 from .managers import AuthorManager
 
@@ -26,6 +30,93 @@ WEB_URL = HOST_PREFIX + AUTHORS_PREFIX
 MAX_URL_LEN = 2048
 
 DISPLAY_NAME_LENGTH = 128
+
+
+def normalize_node_url(value):
+    """Accept a node root or standard API root, retaining deployment prefixes."""
+    value = value.strip()
+    URLValidator(schemes=['http', 'https'])(value)
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        raise ValidationError('Enter a valid node URL.') from None
+    if parts.username is not None or parts.password is not None or parts.query or parts.fragment:
+        raise ValidationError('Node URLs cannot contain credentials, a query, or a fragment.')
+    if '\\' in parts.path or any(segment in ('.', '..') for segment in parts.path.split('/')):
+        raise ValidationError('Enter a node URL without relative path segments or backslashes.')
+    host = parts.hostname.lower()
+    if ':' in host:
+        host = '[' + host + ']'
+    if port is not None and (parts.scheme, port) not in (('https', 443), ('http', 80)):
+        host += ':' + str(port)
+    path = parts.path.rstrip('/')
+    if not path.endswith('/api'):
+        path += '/api'
+    return urlunsplit((parts.scheme.lower(), host, path + '/', '', ''))
+
+
+class RemoteNode(models.Model):
+    api_base_url = models.URLField(max_length=MAX_URL_LEN, unique=True,
+        help_text='Node root or API root, including any deployment path prefix.')
+    outbound_username = models.CharField(max_length=150)
+    outbound_password_encrypted = models.TextField(blank=True, editable=False)
+    inbound_username = models.CharField(max_length=150, unique=True, null=True, blank=True)
+    inbound_password_hash = models.CharField(max_length=128, blank=True, editable=False)
+    inbound_enabled = models.BooleanField(default=False)
+    outbound_enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['api_base_url']
+
+    def __str__(self):
+        return self.api_base_url
+
+    def clean(self):
+        super().clean()
+        self.api_base_url = normalize_node_url(self.api_base_url)
+        self.inbound_username = self.inbound_username or None
+        errors = {}
+        for field in ('inbound_username', 'outbound_username'):
+            value = getattr(self, field)
+            if value and (':' in value or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+                errors[field] = 'Basic Auth usernames cannot contain colons or control characters.'
+        if self.outbound_enabled and not self.outbound_password_encrypted:
+            errors['outbound_enabled'] = 'Set an outbound password before enabling sharing.'
+        if bool(self.inbound_username) != bool(self.inbound_password_hash):
+            errors['inbound_username'] = 'Set both an inbound username and password, or leave both unset.'
+        if self.inbound_enabled and not (self.inbound_username and self.inbound_password_hash):
+            errors['inbound_enabled'] = 'Set inbound credentials before enabling incoming connections.'
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        # Normalization must also apply to ORM callers, before uniqueness checks.
+        self.clean()
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def set_outbound_password(self, password):
+        from .node_credentials import encrypt_password
+        if not isinstance(password, str) or not password:
+            raise ValidationError('The outbound password cannot be empty.')
+        self.outbound_password_encrypted = encrypt_password(password)
+
+    def get_outbound_password(self):
+        from .node_credentials import decrypt_password
+        if not self.outbound_password_encrypted:
+            return ''
+        return decrypt_password(self.outbound_password_encrypted)
+
+    def set_inbound_password(self, password):
+        if not isinstance(password, str) or not password:
+            raise ValidationError('The inbound password cannot be empty.')
+        self.inbound_password_hash = make_password(password)
+
+    def check_inbound_password(self, password):
+        return bool(self.inbound_password_hash) and check_password(password, self.inbound_password_hash)
 
 def _createAuthorFqid():
     """
