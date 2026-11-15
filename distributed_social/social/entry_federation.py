@@ -109,17 +109,14 @@ def node_for(url):
 
 
 # Sending
-def send_entry_to_inbox(entry, inbox_url, payload=None, failed_hosts=None):
+def post_to_inbox(inbox_url, payload, failed_hosts=None):
     """
-    POST entry to one remote inbox. Returns True if the remote node accepted it.
-
-    Accepted sends are saved in EntryRecipient so edits and deletes reach the
-    same inboxes later. Never raises, so a down node can't break the author's request.
-
-    payload:      JSON to send, defaults to the entry itself
+    POST payload to one remote inbox with HTTP Basic Auth. 
+    Returns True if the remote node accepted it. Never raises, so a down node can't break the author's request
+    
     failed_hosts: set shared by one delivery; once a node fails, its other inboxes are skipped
     """
-    # only send to nodes we share with (unknown, removed and disabled nodes give None)
+    # only send to nodes we share with (unknown, removed, and disabled nodes give None)
     node = node_for(inbox_url)
     if node is None:
         return False
@@ -127,17 +124,17 @@ def send_entry_to_inbox(entry, inbox_url, payload=None, failed_hosts=None):
     # this node already failed during this delivery, don't wait on it again
     if failed_hosts is not None and node.api_base_url in failed_hosts:
         return False
-
+    
     try:
         password = node.get_outbound_password()
     except ImproperlyConfigured:
         # NODE_CREDENTIAL_KEY is missing or changed,the admin has to re-enter the password
         return False
-
+    
     try:
         response = requests.post(
             inbox_url,
-            json=payload if payload is not None else entry_payload(entry),
+            json=payload,
             auth=(node.outbound_username, password),  
             timeout=SEND_TIMEOUT,
         )
@@ -148,13 +145,52 @@ def send_entry_to_inbox(entry, inbox_url, payload=None, failed_hosts=None):
         return False
 
     # any 2xx status means the remote node accepted it
-    if not 200 <= response.status_code < 300:
+    return 200 <= response.status_code < 300
+    
+def send_entry_to_inbox(entry, inbox_url, payload=None, failed_hosts=None):
+    """
+    POST entry to one remote inbox. Returns True if the remote node accepted it.
+
+    Accepted sends are saved in EntryRecipient so edits and deletes reach the
+    same inboxes later. Never raises, so a down node can't break the author's request.
+
+    payload:      JSON to send, defaults to the entry itself
+    failed_hosts: set shared by one delivery; once a node fails, its other inboxes are skipped
+    """
+    if payload is None:
+        payload = entry_payload(entry)
+    if not post_to_inbox(inbox_url, payload, failed_hosts):
         return False
 
     # remember this inbox so edits and deletes reach it too; get_or_create avoids duplicate rows
     EntryRecipient.objects.get_or_create(entry=entry, inbox_url=inbox_url)
     return True
 
+def fetch_remote_author(author_id):
+    """
+    A remote author's author object, fetched from their node with HTTP basic auth,
+    or None if their node isn't one we share with, or the author can't be reached.
+    """
+    node = node_for(author_id)
+    if node is None:
+        return None
+    
+    try:
+        password = node.get_outbound_password()
+        response = requests.get(
+            author_id,
+            auth=(node.outbound_username, password),
+            headers={"Accept": "application/json"},
+            timeout=SEND_TIMEOUT,
+        )
+        data = response.json()
+    except (ImproperlyConfigured, requests.RequestException, ValueError):
+        return None
+    
+    # it must be a real author object
+    if response.status_code != 200 or not isinstance(data, dict) or not data.get("id"):
+        return None
+    return data
 
 def _deliver(entry, author_ids, failed_hosts):
     """Send entry to each author's inbox, then push the local images it uses. Returns successful sends."""
@@ -244,7 +280,7 @@ class RemoteEntryError(ValueError):
     """An entry pushed by another node was rejected; the message says why"""
 
 
-def _import_author(author):
+def import_author(author):
     """Create or refresh the local copy of a remote author's public profile"""
 
     # spec author fields mapped to our Author model fields
@@ -332,7 +368,7 @@ def store_remote_entry(data, node_host):
             raise RemoteEntryError("Image content must be valid base64.")
 
     # save the author so their name shows next to the entry
-    _import_author(author)
+    import_author(author)
 
     # create the entry, or overwrite our copy if it's an edit
     entry, _ = Entry.objects.update_or_create(
