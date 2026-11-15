@@ -22,13 +22,13 @@ def is_follower(requester, author):
 # Check if requester can view entry
 def can_view_entry(requester, entry, is_admin):
 
-    # Admins can view all entries
-    if is_admin:
-        return True
-
     # Cannot view deleted entries
     if entry.visibility == VisibilityType.DELETED:
         return False
+
+    # Admins can view all entries
+    if is_admin:
+        return True
 
     # Authors can view their own entries
     requester_id = requester.pk if requester is not None else None
@@ -58,13 +58,13 @@ def can_view_entry(requester, entry, is_admin):
 # Filter queryset to only include entries visible to requester
 def visible_to(queryset, requester, is_admin):
 
-    # Admins can view all entries
+    # hide deleted entries from everyone
+    queryset = queryset.exclude(visibility=VisibilityType.DELETED)
+
+    # admins can see all non-deleted entries
     if is_admin:
         return queryset
-
-    # Cannot view deleted entries
-    queryset = queryset.exclude(visibility = VisibilityType.DELETED)   
-
+        
     # Non authenticated users can only see public entries
     if requester == None:
         return queryset.filter(visibility = VisibilityType.PUBLIC)
