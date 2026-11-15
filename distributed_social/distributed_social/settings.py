@@ -163,3 +163,6 @@ GITHUB_REQUEST_TIMEOUT = 15
 GITHUB_POLL_LOCK = BASE_DIR / '.github-poll.lock'
 
 NODE_HOST = os.environ.get('NODE_HOST', 'http://localhost:8000').rstrip('/') + '/'
+
+# A separate persistent Fernet key; never fall back to SECRET_KEY or a random key.
+NODE_CREDENTIAL_KEY = os.environ.get('NODE_CREDENTIAL_KEY', '')

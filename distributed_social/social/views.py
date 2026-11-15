@@ -456,6 +456,8 @@ def comment_section_page(request, id, entry_id):
         'comments': comments_list,
     })
 
+@login_required
+@require_POST
 def create_comment_page(request, id, entry_id):
     if request.method == "POST":
         entry_fqid = rebuild_fqid(id, entry_id)
