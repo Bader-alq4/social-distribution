@@ -562,25 +562,40 @@ def unfollow_author(request, id):
     follows.unfollow(request.user.id, target.id)
     return redirect('authorprofile', id=id)
 
+def authors_for_display(author_ids):
+    """
+    Name and profile link for each author id, local or remote
+    authors we don't have stored are still listed, but by their id.
+    """
+    names = dict(Author.objects.filter(id__in=author_ids).values_list("id", "display_name"))
+    return [
+        {
+            "id": author_id,
+            "name": names.get(author_id, author_id),
+            "serial": serial_from_fqid(author_id) if follows.is_local(author_id) else None
+        }
+        for author_id in author_ids
+    ]
+
 @login_required
 def follow_requests_page(request):
-    """List the logged-in author's pending follow requests"""
+    """List the logged-in author's pending follow requests, local or remote"""
     pending = follows.pending_request(request.user.id)
-    requesters = Author.objects.filter(id__in=pending.values_list("follower", flat=True))
+    requesters = authors_for_display(list(pending.values_list("follower", flat=True)))
     return render(request, 'follow_requests.html', {'requesters': requesters})
 
 @login_required
 @require_POST
-def approve_follower(request, id):
-    """Approve the follow request from author `id`"""
-    follows.accept_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+def approve_follower(request):
+    """Approve the follow request from author whose full id is posted as follower_id"""
+    follows.accept_follower(request.user.id, request.POST.get("follower_id", ""))
     return redirect('follow_requests_page')
 
 @login_required
 @require_POST
-def deny_follower(request, id):
-    """Deny the follow request from author `id`"""
-    follows.remove_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+def deny_follower(request):
+    """Deny the follow request from author whose full id is posted as follower_id"""
+    follows.remove_follower(request.user.id, request.POST.get("follower_id", ""))
     return redirect('follow_requests_page')
 
 # Entry Views

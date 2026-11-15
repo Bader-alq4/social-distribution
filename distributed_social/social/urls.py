@@ -22,8 +22,8 @@ urlpatterns = [
     path('authors/<str:id>/follow/', views.follow_author, name='follow_author'),
     path('authors/<str:id>/unfollow/', views.unfollow_author, name='unfollow_author'),
     path('follow-requests/', views.follow_requests_page, name='follow_requests_page'),
-    path('follow-requests/<str:id>/approve/', views.approve_follower, name='approve_follower'),
-    path('follow-requests/<str:id>/deny/', views.deny_follower, name='deny_follower'),
+    path('follow-requests/approve/', views.approve_follower, name='approve_follower'),
+    path('follow-requests/deny/', views.deny_follower, name='deny_follower'),
 
     path("api/stream/", views.stream_api, name="stream_api"),
     path("stream/", views.stream_page, name="stream_page"),

@@ -32,7 +32,7 @@ class FollowPagesTest(TestCase):
         html = self.page("/follow-requests/")
         self.assertIn("Greg", html)
         self.assertIn("Approve", html)
-        self.client.post(f"/follow-requests/{self.greg.serial}/approve/")
+        self.client.post("/follow-requests/approve/", {"follower_id": self.greg.id})
         self.assertTrue(Following.objects.get().accepted)
         self.assertIn("No follow requests.", self.page("/follow-requests/"))
 
@@ -40,7 +40,7 @@ class FollowPagesTest(TestCase):
         """requests can be denied."""
         Following.objects.create(follower=self.greg.id, following=self.lara.id)
         self.client.force_login(self.lara)
-        self.client.post(f"/follow-requests/{self.greg.serial}/deny/")
+        self.client.post("/follow-requests/deny/", {"follower_id": self.greg.id})
         self.assertFalse(Following.objects.exists())
 
     def test_unfollow_button(self):
@@ -68,3 +68,33 @@ class FollowPagesTest(TestCase):
         response = self.client.post(f"/authors/{self.lara.serial}/follow/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("login", response["Location"])
+        
+REMOTE_ID = "https://node-b.example.com/api/authors/222"
+
+class RemoteFollowRequestPageTests(TestCase):
+    """Follow requests from authors on other nodes appear and can be answered"""
+    
+    def setUp(self):
+        self.lara = Author.objects.create_user(
+            "lara", "pw", display_name="Lara", is_active=True)
+        Following.objects.create(follower=REMOTE_ID, following=self.lara.id)
+        self.client.force_login(self.lara)
+
+    def test_unknown_remote_requester_is_listed(self):
+        html = self.client.get("/follow-requests/").content.decode()
+        self.assertIn(REMOTE_ID + " (remote)", html)
+        self.assertIn(f'value="{REMOTE_ID}"', html)
+
+    def test_stored_remote_requester_shows_name(self):
+        Author.objects.create(id=REMOTE_ID, username="remote-222",
+                              display_name="Steph Remote")
+        html = self.client.get("/follow-requests/").content.decode()
+        self.assertIn("Steph Remote (remote)", html)
+
+    def test_approve_remote_requester(self):
+        self.client.post("/follow-requests/approve/", {"follower_id": REMOTE_ID})
+        self.assertTrue(Following.objects.get().accepted)
+
+    def test_deny_remote_requester(self):
+        self.client.post("/follow-requests/deny/", {"follower_id": REMOTE_ID})
+        self.assertFalse(Following.objects.exists())
