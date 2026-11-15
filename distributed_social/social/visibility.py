@@ -1,4 +1,4 @@
-from social.models import VisibilityType
+from social.models import VisibilityType, HOST_PREFIX
 from django.db.models import Q
 from . import follows
 
@@ -84,3 +84,27 @@ def visible_to(queryset, requester, is_admin):
         | Q(visibility = VisibilityType.UNLISTED, author__in = followed_ids)
         | Q(visibility = VisibilityType.FRIENDS, author__in = friend_ids)
     )
+
+# True if the author ID belongs to an author hosted on this node
+def is_local(author_id):
+    return author_id.startswith(HOST_PREFIX)
+
+# IDs of every author an entry should be delivered to (same rules as visible_to)
+def audience(entry):
+
+    # Public and unlisted entries go to all followers (friends are followers too)
+    if entry.visibility in (VisibilityType.PUBLIC, VisibilityType.UNLISTED):
+        return list(follows.followers(entry.author))
+
+    # Friends only entries go to mutual friends only
+    if entry.visibility == VisibilityType.FRIENDS:
+        return list(follows.friends(entry.author))
+
+    # Deleted entries are never delivered as new
+    return []
+
+# IDs of authors on other nodes who should receive a copy of entry
+def remote_audience(entry):
+
+    # Local authors already read the entry from this node's database
+    return [author_id for author_id in audience(entry) if not is_local(author_id)]
