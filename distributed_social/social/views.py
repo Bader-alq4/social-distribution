@@ -31,7 +31,7 @@ from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry
-from .entry_federation import deliver_entry
+from .entry_federation import deliver_entry, sync_edited_entry
 
 
 # Create your views here.
@@ -214,6 +214,9 @@ def api_updateentry(request, id, entry_id):
         entry.visibility = 'DELETED'
         entry.save()
 
+        # notify remote nodes that the entry was deleted
+        sync_edited_entry(entry)
+
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     # PUT updates the entry with the new data
@@ -221,6 +224,9 @@ def api_updateentry(request, id, entry_id):
     serializer.is_valid(raise_exception=True)
 
     entry = serializer.save(updated=timezone.now())
+
+    # send the edited entry to remote nodes
+    sync_edited_entry(entry)
 
     # return the updated entry
     return Response(EntrySerializer(entry, context={'request': request}).data, status=status.HTTP_200_OK)
@@ -889,7 +895,11 @@ def editentry(request, id, entry_id):
 
         # save the updated entry if the data is valid
         if serializer.is_valid():
-            serializer.save(updated=timezone.now())
+            entry = serializer.save(updated=timezone.now())
+
+            # send the edited entry to remote nodes
+            sync_edited_entry(entry)
+
             return redirect('authorprofile', id=id)
 
         # redisplay the form with validation errors if the data is invalid
@@ -928,6 +938,10 @@ def deleteentry(request, id, entry_id):
         # soft delete
         entry.visibility = "DELETED"
         entry.save()
+
+        # notify remote nodes that the entry was deleted
+        sync_edited_entry(entry)
+        
         return redirect('authorprofile', id=id)
 
     # reject other http methods
