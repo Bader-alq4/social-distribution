@@ -31,6 +31,8 @@ from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry
+from .entry_federation import deliver_entry_after_commit
+
 
 # Create your views here.
 
@@ -166,6 +168,10 @@ def api_returnentries(request, id):
 
         # save entry inlcluding the logged in author user id
         entry = serializer.save(author=request.user.id)
+        
+        # send the new entry to remote followers/friends once it's saved
+        deliver_entry_after_commit(entry)
+
 
         # return the response
         return Response(EntrySerializer(entry, context={'request': request}).data, status=status.HTTP_201_CREATED)
@@ -739,15 +745,11 @@ def entry_list_page(request, id):
         "page_obj": page_obj,
     })
 
-@api_view(['GET'])
-def entry_image(request, author_serial, entry_serial):
-    """Return an entry's raw image bytes if it's an image entry the requester
-    is allowed to view, otherwise 404."""
-    entry_id = rebuild_fqid(author_serial, entry_serial)
-    entry = get_object_or_404(Entry, pk=entry_id)
-
+def image_response(request, entry):
+    """Raw image bytes for an image entry the requester may view; the same 404 for
+    missing, hidden, or non-image entries, so existence isn't revealed."""
     requester, is_admin = get_requester_and_admin(request)
-    if not can_view_entry(requester, entry, is_admin):
+    if entry is None or not can_view_entry(requester, entry, is_admin):
         return Response(status=status.HTTP_404_NOT_FOUND)
 
     if entry.contentType not in [ContentType.PNG, ContentType.JPEG]:
@@ -757,6 +759,20 @@ def entry_image(request, author_serial, entry_serial):
     content_type = "image/png" if entry.contentType == ContentType.PNG else "image/jpeg"
 
     return HttpResponse(raw_bytes, content_type=content_type)
+
+@api_view(['GET'])
+def entry_image(request, author_serial, entry_serial):
+    """GET /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}/image (local images)"""
+    entry = Entry.objects.filter(pk=rebuild_fqid(author_serial, entry_serial)).first()
+    return image_response(request, entry)
+
+@api_view(['GET'])
+def entry_image_by_fqid(request, entry_fqid):
+    """GET /api/entries/{ENTRY_FQID}/image: finds the image by full ID, so it also
+    serves images other nodes pushed to us"""
+    entry = Entry.objects.filter(pk=normalize_fqid(entry_fqid)).first()
+    return image_response(request, entry)
+
 
 @api_view(['GET', 'PUT', 'DELETE'])
 def entry_detail_dispatch(request, author_serial, entry_serial):
@@ -806,7 +822,10 @@ def createentry(request, id):
 
         # save entry data
         if serializer.is_valid():
-            serializer.save(author=request.user.id)
+            entry = serializer.save(author=request.user.id)
+
+            # send the new entry to remote followers/friends once it's saved
+            deliver_entry_after_commit(entry)
 
             return redirect('authorprofile', id=id)
 
