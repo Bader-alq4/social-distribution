@@ -30,8 +30,9 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
-from .visibility import visible_to, can_view_entry
+from .visibility import visible_to, can_view_entry, is_local
 from .entry_federation import deliver_entry
+from . import entry_federation
 
 
 # Create your views here.
@@ -76,8 +77,8 @@ def authorprofile(request, id):
         if request.user.id == author.id:
             # the owner sees who follows them, who they follow, and their friends
             context['followers'] = authors_for_display(list(follows.followers(author.id)))
-            context['following'] = authors_for_display(list(follows.followers(author.id)))
-            context['friends'] = authors_for_display(list(follows.followers(author.id)))
+            context['following'] = authors_for_display(list(follows.following(author.id)))
+            context['friends'] = authors_for_display(list(follows.friends(author.id)))
         else:
             # other authors see a Follow / Unfollow button
             context['follow_state'] = follows.follow_state(request.user.id, author.id)
@@ -289,7 +290,7 @@ def following_detail(request, serial, foreign_fqid):
         return Response(status=status.HTTP_404_NOT_FOUND)
     
     if request.method == "PUT":
-        if follows.is_local(foreign_fqid):
+        if is_local(foreign_fqid):
             return follow_local_author(author, foreign_fqid)
         return follow_remote_author(author, foreign_fqid)
     
@@ -311,10 +312,25 @@ def follow_local_author(author, foreign_fqid):
 def follow_remote_author(author, foreign_fqid):
     """
     PUT on following_detail for an author on another node
-    TODO: send the follow request to their inbox once nodes can connect
+    Spe: our node sends the follow request to their inbox, and can treat the author as followed without waiting for an answer
     """
-    return Response({"detail": "Following remote authors is not supported yet."}, status=status.HTTP_501_NOT_IMPLEMENTED)
+    profile = entry_federation.fetch_remote_author(foreign_fqid)
+    if profile is None:
+        return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
     
+    # keep a local copy of their profile so they show by name in our lists
+    entry_federation.import_author(profile)
+    
+    follow, created = follows.request_follow(author.id, foreign_fqid, accepted=True)
+    # pass their profile so the follow request has their full author object, with their own host
+    data = FollowingSerializer(follow, context={"authors": {foreign_fqid: profile}}).data
+    
+    if created and not entry_federation.post_to_inbox(entry_federation.inbox_for(foreign_fqid), data):
+        follow.delete()
+        return Response({"detail": "Could not reach the author's node."}, status=status.HTTP_502_BAD_GATEWAY)
+    
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return Response(data, status=code)
 
 @api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
@@ -580,7 +596,7 @@ def authors_for_display(author_ids):
         {
             "id": author_id,
             "name": names.get(author_id, author_id),
-            "serial": serial_from_fqid(author_id) if follows.is_local(author_id) else None
+            "serial": serial_from_fqid(author_id) if is_local(author_id) else None
         }
         for author_id in author_ids
     ]
