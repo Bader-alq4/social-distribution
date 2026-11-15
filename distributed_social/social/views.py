@@ -283,20 +283,32 @@ def following_detail(request, serial, foreign_fqid):
         return Response(status=status.HTTP_404_NOT_FOUND)
     
     if request.method == "PUT":
-        if not Author.objects.filter(id=foreign_fqid).exists():
-            return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
-        
-        try: 
-            follow, created = follows.request_follow(author.id, foreign_fqid)
-        except ValueError as e:
-            return Response({"detail": str(e)},
-                            status=status.HTTP_400_BAD_REQUEST)
-        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-        return Response(FollowingSerializer(follow).data, status=code)
+        if follows.is_local(foreign_fqid):
+            return follow_local_author(author, foreign_fqid)
+        return follow_remote_author(author, foreign_fqid)
     
     if follows.unfollow(author.id, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
+
+def follow_local_author(author, foreign_fqid):
+    """PUT on following_detail for an author on this node: a pending request"""
+    if not Author.objects.filter(id=foreign_fqid).exists():
+        return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        follow, created = follows.request_follow(author.id, foreign_fqid)
+    except ValueError as e:
+        return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return Response(FollowingSerializer(follow).data, status=code)
+
+def follow_remote_author(author, foreign_fqid):
+    """
+    PUT on following_detail for an author on another node
+    TODO: send the follow request to their inbox once nodes can connect
+    """
+    return Response({"detail": "Following remote authors is not supported yet."}, status=status.HTTP_501_NOT_IMPLEMENTED)
+    
 
 @api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])

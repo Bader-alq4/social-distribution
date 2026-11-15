@@ -5,7 +5,7 @@ Copyright (c) 2026 All Rights Reserved.
 Authors: Tom Y
 """
 
-from .models import Following
+from .models import Following, HOST_PREFIX
 
 def follow_state(follower_id, target_id):
     """'following', 'requested', or None if follower_id hasn't asked to follow target_id"""
@@ -15,10 +15,16 @@ def follow_state(follower_id, target_id):
     return "following" if row.accepted else "requested"
 
 def request_follow(follower_id, target_id):
-    """Create a pending follow request. Returns (row, created)"""
+    """
+    Create a pending follow request. Returns (row, created)
+    Local targets start pending until they approve.
+    Remote targets count as followed right away (sending node doesn't have to wait for an answer)"""
     if follower_id == target_id:
         raise ValueError("Authors can't follow themselves")
-    return Following.objects.get_or_create(follower=follower_id, following=target_id)
+    return Following.objects.get_or_create(
+        follower=follower_id, following=target_id,
+        defaults={"accepted": not is_local(target_id)},
+    )
 
 def accept_follower(author_id, follower_id):
     """Approve a follow request. Returns False if none"""
@@ -58,3 +64,7 @@ def are_friends(author_a, author_b):
 def friends(author_id):
     """IDs of authors who follow author_id and are followed back"""
     return following(author_id).filter(following__in=followers(author_id))
+
+def is_local(author_id):
+    """True if author_id belongs to this node"""
+    return author_id.startswith(HOST_PREFIX)
