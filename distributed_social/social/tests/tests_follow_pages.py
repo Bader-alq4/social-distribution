@@ -98,3 +98,24 @@ class RemoteFollowRequestPageTests(TestCase):
     def test_deny_remote_requester(self):
         self.client.post("/follow-requests/deny/", {"follower_id": REMOTE_ID})
         self.assertFalse(Following.objects.exists())
+        
+class RemoteProfileListTests(TestCase):
+    """Remote authors appear in my followers, following and friends lists."""
+
+    def setUp(self):
+        self.lara = Author.objects.create_user(
+            "lara", "pw", display_name="Lara", is_active=True)
+        Following.objects.create(follower=REMOTE_ID, following=self.lara.id, accepted=True)
+        Following.objects.create(follower=self.lara.id, following=REMOTE_ID, accepted=True)
+        self.client.force_login(self.lara)
+
+    def section(self, html, start, end):
+        return html.split(f"<h2>{start}</h2>")[1].split(end)[0]
+
+    def test_remote_author_in_all_three_lists(self):
+        html = self.client.get(f"/authors/{self.lara.serial}/").content.decode()
+        for heading, end in [("Friends", "<h2>Followers</h2>"),
+                             ("Followers", "<h2>Following</h2>"),
+                             ("Following", "</div>")]:
+            with self.subTest(list=heading):
+                self.assertIn(REMOTE_ID + " (remote)", self.section(html, heading, end))

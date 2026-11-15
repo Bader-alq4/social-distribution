@@ -73,9 +73,9 @@ def authorprofile(request, id):
     if request.user.is_authenticated:
         if request.user.id == author.id:
             # the owner sees who follows them, who they follow, and their friends
-            context['followers'] = Author.objects.filter(id__in=follows.followers(author.id))
-            context['following'] = Author.objects.filter(id__in=follows.following(author.id))
-            context['friends'] = Author.objects.filter(id__in=follows.friends(author.id))
+            context['followers'] = authors_for_display(list(follows.followers(author.id)))
+            context['following'] = authors_for_display(list(follows.followers(author.id)))
+            context['friends'] = authors_for_display(list(follows.followers(author.id)))
         else:
             # other authors see a Follow / Unfollow button
             context['follow_state'] = follows.follow_state(request.user.id, author.id)
