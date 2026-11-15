@@ -31,7 +31,7 @@ from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry
-from .entry_federation import deliver_entry_after_commit
+from .entry_federation import deliver_entry
 
 
 # Create your views here.
@@ -170,7 +170,7 @@ def api_returnentries(request, id):
         entry = serializer.save(author=request.user.id)
         
         # send the new entry to remote followers/friends once it's saved
-        deliver_entry_after_commit(entry)
+        deliver_entry(entry)
 
 
         # return the response
@@ -825,7 +825,7 @@ def createentry(request, id):
             entry = serializer.save(author=request.user.id)
 
             # send the new entry to remote followers/friends once it's saved
-            deliver_entry_after_commit(entry)
+            deliver_entry(entry)
 
             return redirect('authorprofile', id=id)
 

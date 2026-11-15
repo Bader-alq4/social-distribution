@@ -1,6 +1,43 @@
-from .models import EntryRecipient, VisibilityType
-from .serializers import EntrySerializer
+"""
+Entry federation: pushing this node's entries (and the images they use) to
+remote authors' inboxes, and saving entries other nodes push to us.
+
+Who an entry goes to follows the project's Concepts page:
+  public / unlisted -> followers, friends-only -> friends,
+  deleted -> the inboxes that already received it.
+"""
+
+import base64
+import binascii
+import re
+
 import requests
+from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from .models import (Author, Entry, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX)
+from .serializers import EntrySerializer
+from .utils import rebuild_fqid
+from .visibility import is_local, remote_audience
+
+# (connect, read) seconds to wait for a remote node before giving up so a slow or dead node can't hang the author's request
+SEND_TIMEOUT = (3, 5)
+
+# content types that hold base64 image data
+IMAGE_TYPES = (ContentType.PNG, ContentType.JPEG)
+
+# Links to images hosted on this node inside markdown, either:
+#   full:     http://our-node/api/authors/<author>/entries/<entry>/image
+#   relative: /api/authors/<author>/entries/<entry>/image
+# The relative form only counts at the start of a link (start of text, or after
+# a space, "(", "<" or a quote), so the "/api/..." inside ANOTHER node's URL is
+# not mistaken for one of ours. Groups: (author serial, entry serial).
+_LOCAL_IMAGE_URL = re.compile(
+    r'(?:' + re.escape(HOST_PREFIX) + r'|(?:^|(?<=[\s(<"\']))/)'
+    r'api/authors/([^/\s)"\'<>]+)/entries/([^/\s)"\'<>]+)/image'
+)
+
 
 def get_previous_inboxes(entry):
     """gets the inboxes this entry was sent to before"""
@@ -32,20 +69,285 @@ def resend_deleted_entry(entry, send_entry):
     for inbox_url in inboxes:
         send_entry(entry, inbox_url)
 
+
+# Payloads
 def inbox_for(author_fqid):
-    """An author's inbox URL from their ID: """
+    """An author's inbox URL from their ID"""
     return author_fqid.rstrip('/') + '/inbox'
 
+
 def entry_payload(entry):
-    """The JSON sent to an inbox"""
+    """The JSON POSTed to an inbox"""
     return EntrySerializer(entry).data
 
+
 def deleted_payload(entry):
-    """Tells a node to hide an entry, without sending its content again"""
-    return {
-        "type": "entry",
-        "id": entry.id,
-        "author": {"id": entry.author},
-        "visibility": VisibilityType.DELETED,
+    """
+    Tells a node to hide an entry. Same shape as a normal entry object so other
+    teams' inboxes can parse it, but with the text blanked so an inbox that just
+    lost access (e.g. public -> friends-only) never receives the new content.
+    """
+    data = dict(entry_payload(entry))
+    data.update(title="", description="", content="", visibility=VisibilityType.DELETED)
+    return data
+
+
+# Remote node lookup
+def node_for(url):
+    """
+    The remote node `url` lives on, if we share with it (outbound enabled), else None.
+
+    A URL belongs to a node when it starts with that node's api_base_url, which
+    RemoteNode always stores as ".../api/". If two nodes share a host under
+    different path prefixes, the longest (most specific) match wins.
+    """
+    matches = []
+    for node in RemoteNode.objects.filter(outbound_enabled=True):
+        if url.startswith(node.api_base_url):
+            matches.append(node)
+    return max(matches, key=lambda node: len(node.api_base_url), default=None)
+
+
+# Sending
+def send_entry_to_inbox(entry, inbox_url, payload=None, failed_hosts=None):
+    """
+    POST entry to one remote inbox. Returns True if the remote node accepted it.
+
+    Accepted sends are saved in EntryRecipient so edits and deletes reach the
+    same inboxes later. Never raises, so a down node can't break the author's request.
+
+    payload:      JSON to send, defaults to the entry itself
+    failed_hosts: set shared by one delivery; once a node fails, its other inboxes are skipped
+    """
+    # only send to nodes we share with (unknown, removed and disabled nodes give None)
+    node = node_for(inbox_url)
+    if node is None:
+        return False
+
+    # this node already failed during this delivery, don't wait on it again
+    if failed_hosts is not None and node.api_base_url in failed_hosts:
+        return False
+
+    try:
+        password = node.get_outbound_password()
+    except ImproperlyConfigured:
+        # NODE_CREDENTIAL_KEY is missing or changed,the admin has to re-enter the password
+        return False
+
+    try:
+        response = requests.post(
+            inbox_url,
+            json=payload if payload is not None else entry_payload(entry),
+            auth=(node.outbound_username, password),  
+            timeout=SEND_TIMEOUT,
+        )
+    except requests.RequestException:
+        # connection refused, timeout, bad DNS,
+        if failed_hosts is not None:
+            failed_hosts.add(node.api_base_url)
+        return False
+
+    # any 2xx status means the remote node accepted it
+    if not 200 <= response.status_code < 300:
+        return False
+
+    # remember this inbox so edits and deletes reach it too; get_or_create avoids duplicate rows
+    EntryRecipient.objects.get_or_create(entry=entry, inbox_url=inbox_url)
+    return True
+
+
+def _deliver(entry, author_ids, failed_hosts):
+    """Send entry to each author's inbox, then push the local images it uses. Returns successful sends."""
+    payload = entry_payload(entry)  # serialize once, not once per inbox
+    sent = 0
+    for author_id in author_ids:
+        if send_entry_to_inbox(entry, inbox_for(author_id), payload, failed_hosts):
+            sent += 1
+
+    # an image goes to someone only if they get this entry AND the image's own
+    # visibility allows it, so a friends-only image in a public entry only reaches friends
+    receivers = set(author_ids)
+    for image in referenced_local_images(entry):
+        image_receivers = []
+        for a in remote_audience(image):
+            if a in receivers:
+                image_receivers.append(a)
+        sent += _deliver(image, image_receivers, failed_hosts)
+
+    return sent
+
+
+def deliver_entry(entry):
+    """
+    Send a new entry (and the local images it uses) to every remote author allowed
+    to see it. Call from a view right after the entry is saved.
+    """
+    return _deliver(entry, remote_audience(entry), failed_hosts=set())
+
+
+def sync_edited_entry(entry):
+    """
+    Send an edited entry to everyone allowed to see it now, and send a DELETED
+    notice (no content) to inboxes that lost access, e.g. public -> friends-only.
+
+    Also works for deletes: a DELETED entry has no audience, so every previous
+    inbox gets the notice.
+    """
+    # nodes that failed during this sync, so each is only tried once
+    failed_hosts = set()
+
+    # inboxes allowed to see the entry after the edit: {inbox url: author id}
+    allowed = {inbox_for(author_id): author_id for author_id in remote_audience(entry)}
+
+    # send the new version to everyone allowed
+    sent = _deliver(entry, list(allowed.values()), failed_hosts)
+
+    # inboxes that had the entry before but aren't allowed anymore
+    revoked = []
+    for inbox in get_previous_inboxes(entry):
+        if inbox not in allowed:
+            revoked.append(inbox)
+
+    # notice telling a node to hide the entry, with no content
+    notice = deleted_payload(entry)
+
+    for inbox_url in revoked:
+        # only forget the inbox once it confirmed; a failed notice is retried next time
+        if send_entry_to_inbox(entry, inbox_url, notice, failed_hosts):
+            EntryRecipient.objects.filter(entry=entry, inbox_url=inbox_url).delete()
+
+    return sent
+
+
+def referenced_local_images(entry):
+    """Image entries on this node that a markdown entry links to"""
+
+    # only markdown entries can link to images
+    if entry.contentType != ContentType.MARKDOWN:
+        return []
+
+    # full IDs of our images linked in the markdown (set skips duplicates)
+    image_ids = {
+        rebuild_fqid(author_serial, entry_serial)
+        for author_serial, entry_serial in _LOCAL_IMAGE_URL.findall(entry.content)
     }
+
+    # keep only real image entries that aren't deleted
+    return list(
+        Entry.objects.filter(id__in=image_ids, contentType__in=IMAGE_TYPES)
+        .exclude(visibility=VisibilityType.DELETED)
+    )
+
+
+# Receiving (called by the inbox endpoint)
+class RemoteEntryError(ValueError):
+    """An entry pushed by another node was rejected; the message says why"""
+
+
+def _import_author(author):
+    """Create or refresh the local copy of a remote author's public profile"""
+
+    # spec author fields mapped to our Author model fields
+    profile = {
+        "display_name": author.get("displayName") or author["id"],
+        "profile_image": author.get("profileImage") or "",
+        "github": author.get("github") or "",
+    }
+    author_id = author["id"].rstrip('/')
+    existing = Author.objects.filter(id=author_id).first()
+
+    if existing is None:
+        # imported authors can't log in (see AuthorManager.create_imported_author)
+        Author.objects.create_imported_author(id=author_id, **profile)
+    else:
+        # update our copy in case they changed their profile
+        for field, value in profile.items():
+            setattr(existing, field, value)
+        existing.save(update_fields=list(profile))
+
+
+def store_remote_entry(data, node_host):
+    """
+    Save an entry another node pushed to us: new, edited, or deleted.
+    Returns the saved Entry (None for a delete of an entry we never had).
+
+    The entry keeps its original ID, author and visibility, so visible_to and
+    can_view_entry apply to it exactly like a local entry.
+
+    node_host: api_base_url of the node that sent the request; a node may only
+    send entries written by its own authors.
+    """
+    # read the required fields; anything missing becomes one clear error
+    try:
+        if data.get("type") != "entry":
+            raise RemoteEntryError("Only objects with type 'entry' can be stored as entries.")
+        entry_id = data["id"].rstrip('/')
+        author = data["author"]
+        author_id = author["id"].rstrip('/')
+        visibility = data["visibility"]
+    except (KeyError, TypeError, AttributeError):
+        raise RemoteEntryError("An entry needs an id, an author with an id, and a visibility.")
+
+    # other nodes can't send entries for our own authors
+    if is_local(author_id):
+        raise RemoteEntryError("Entries by this node's own authors can't be pushed to it.")
+
+    # the entry ID must be under its author's ID
+    if not entry_id.startswith(author_id + '/' + ENTRY_PREFIX):
+        raise RemoteEntryError("The entry's id must belong to its author.")
+
+    # the author must live on the node that sent it
+    if not author_id.startswith(node_host.rstrip('/') + '/'):
+        raise RemoteEntryError("A node can only send entries written by its own authors.")
+
+    if visibility not in VisibilityType.values:
+        raise RemoteEntryError("Unknown visibility.")
+
+    # our copy of the entry, if we already have one
+    existing = Entry.objects.filter(id=entry_id).first()
+
+    # a delete only hides the entry; the row stays in the database for the admin
+    if visibility == VisibilityType.DELETED:
+        if existing is not None:
+            existing.visibility = VisibilityType.DELETED
+            existing.updated = timezone.now()
+            existing.save(update_fields=["visibility", "updated"])
+        return existing
+
+    # a late update can't bring back an entry that was already deleted
+    if existing is not None and existing.visibility == VisibilityType.DELETED:
+        return existing
+
+    content_type = data.get("contentType")
+    content = data.get("content") or ""
+
+    if content_type not in ContentType.values:
+        raise RemoteEntryError("Unknown contentType.")
+
+    # image entries must be valid base64 so our image endpoint can decode them
+    if content_type in IMAGE_TYPES:
+        try:
+            base64.b64decode(content, validate=True)
+        except (binascii.Error, ValueError):
+            raise RemoteEntryError("Image content must be valid base64.")
+
+    # save the author so their name shows next to the entry
+    _import_author(author)
+
+    # create the entry, or overwrite our copy if it's an edit
+    entry, _ = Entry.objects.update_or_create(
+        id=entry_id,
+        defaults={
+            "author": author_id,
+            "title": data.get("title") or "",
+            "description": data.get("description") or "",
+            "contentType": content_type,
+            "content": content,
+            "visibility": visibility,
+            # original publish time, or now if it's missing
+            "published": parse_datetime(str(data.get("published") or "")) or timezone.now(),
+            "updated": timezone.now(),
+        },
+    )
+    return entry
 
