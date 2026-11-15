@@ -21,6 +21,8 @@ from .serializers import EntrySerializer
 from .utils import rebuild_fqid
 from .visibility import is_local, remote_audience
 
+from . import follows
+
 # (connect, read) seconds to wait for a remote node before giving up so a slow or dead node can't hang the author's request
 SEND_TIMEOUT = (3, 5)
 
@@ -387,3 +389,25 @@ def store_remote_entry(data, node_host):
     )
     return entry
 
+def store_follow_request(data, node_host, author_id):
+    """
+    Saves a follow request another node pushed to author_id's inbox, as a pending follow
+    Returns (row, created)
+    
+    node_host: api_base_url of the node that sent it; a node may only
+    send follow request from its own authors.
+    """
+    try:
+        actor = data['actor']
+        actor_id = actor["id"].rstrip('/')
+        object_id = data["object"]["id"].rstrip('/')
+    except (KeyError, TypeError, AttributeError):
+        raise RemoteEntryError("A follow request needs an actor and an object, each with an id")
+    
+    if object_id != author_id:
+        raise RemoteEntryError("This follow request is for a different author.")
+    if not actor_id.startswith(node_host.rstrip('/') + '/'):
+        raise RemoteEntryError("A node can only send follow request from its own authors.")
+    
+    import_author(actor)
+    return follows.request_follow(actor_id, author_id)

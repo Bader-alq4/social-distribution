@@ -73,3 +73,14 @@ class PostToInboxTests(TestCase):
         self.assertFalse(entry_federation.post_to_inbox(
             "https://node-x.example.com/api/authors/9/inbox", {}))
         post.assert_not_called()
+
+class StoreFollowRequestTests(TestCase):
+    """A follow request from another node becomes a pending request."""
+    def test_incoming_follow_is_pending(self):
+        lara = Author.objects.create_user("lara", "pw", display_name="Lara", is_active=True)
+        data = {"type": "follow", "actor": REMOTE_AUTHOR, "object": {"type": "author", "id": lara.id}}
+
+        entry_federation.store_follow_request(data, "https://node-b.example.com/api/", lara.id)
+
+        self.assertFalse(Following.objects.get(follower=REMOTE_ID, following=lara.id).accepted)
+        self.assertEqual(Author.objects.get(id=REMOTE_ID).display_name, "Steph Remote")
