@@ -20,7 +20,10 @@
       requestInterceptor: function (request) {
         if (new URL(request.url, window.location.href).origin === window.location.origin) {
           request.credentials = 'same-origin';
-          if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) {
+          // Swagger's schema fetch may omit the method (which defaults to GET).
+          const method = (request.method || 'GET').toUpperCase();
+          if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+            request.headers = request.headers || {};
             request.headers['X-CSRFToken'] = '{{ csrf_token|escapejs }}';
           }
         }
