@@ -453,6 +453,397 @@ Response: `404 Not Found`
 
 **Pagination:** Not applicable because DELETE operates on one entry at a time.
 
+### GET — Get One Entry
+
+**Endpoints:**
+
+- `GET /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}`: an entry hosted on this node.
+- `GET /api/entries/{ENTRY_FQID}`: any entry this node has, including copies other nodes sent to it. `ENTRY_FQID` is the entry's full id, percent-encoded (an unencoded id also works).
+
+**Purpose:** Reads a single entry, e.g. when someone opens a shared link to a public or unlisted entry. Use the FQID form when you only have the entry's full id, such as for an entry from another node. Use the list, stream or browse endpoints below to show many entries.
+
+**Authentication:** Optional. Public and unlisted entries can be read by anyone with the URL, including logged-out users. Friends-only entries need you to be logged in as the author or one of their friends. See **Visibility rules** below.
+
+**Request body:** None.
+
+**Example 1 — Read a public entry from its link**
+
+Request: `GET /api/authors/abc123/entries/post456`
+
+**Response:** `200 OK`
+
+```json
+{
+  "type": "entry",
+  "id": "http://localhost:8000/api/authors/abc123/entries/post456",
+  "web": "http://localhost:8000/authors/abc123/entries/post456",
+  "title": "My First Post",
+  "description": "Introduction",
+  "contentType": "text/plain",
+  "content": "Hello everyone!",
+  "author": {
+    "type": "author",
+    "id": "http://localhost:8000/api/authors/abc123",
+    "host": "http://localhost:8000/api/",
+    "displayName": "Jack",
+    "web": "http://localhost:8000/authors/abc123",
+    "github": "",
+    "profileImage": ""
+  },
+  "comments": {
+    "type": "comments",
+    "id": "http://localhost:8000/api/authors/abc123/entries/post456/comments",
+    "web": "http://localhost:8000/authors/abc123/entries/post456",
+    "page_number": 1,
+    "size": 5,
+    "count": 0,
+    "src": []
+  },
+  "likes": {
+    "type": "likes",
+    "id": "http://localhost:8000/api/authors/abc123/entries/post456/likes",
+    "web": "http://localhost:8000/authors/abc123/entries/post456",
+    "page_number": 1,
+    "size": 50,
+    "count": 0,
+    "src": []
+  },
+  "published": "2026-11-01T12:00:00Z",
+  "visibility": "PUBLIC"
+}
+```
+
+**Example 2 — Read an unlisted entry while logged out**
+
+Request: `GET /api/authors/abc123/entries/post777`, where `post777` is `UNLISTED`.
+
+**Response:** `200 OK` with the entry. Anyone with the link can read an unlisted entry; it just doesn't show in strangers' streams.
+
+**Example 3 — Read an entry from another node by its full id**
+
+Request: `GET /api/entries/https%3A%2F%2Fnode-b.example.com%2Fapi%2Fauthors%2F333%2Fentries%2F999`
+
+**Response:** `200 OK` with this node's copy of Steph's entry, in the same shape as Example 1.
+
+**Example 4 — Someone who isn't a friend reads a friends-only entry**
+
+Request: `GET /api/authors/abc123/entries/post888`, where `post888` is `FRIENDS`, sent by Greg, who only follows Jack.
+
+**Response:** `404 Not Found`. This is the same response as for an entry that doesn't exist, so Greg can't tell it exists.
+
+**Response fields:**
+
+| Field | Type | Example | Description |
+|---|---|---|---|
+| `type` | string | `"entry"` | Always `"entry"` |
+| `id` | URL string | `"http://localhost:8000/api/authors/abc123/entries/post456"` | The entry's permanent id. Entries from other nodes keep their original id |
+| `web` | URL string | `"http://localhost:8000/authors/abc123/entries/post456"` | The entry's HTML page. This is the link to share over email, Discord, Slack, etc. |
+| `title` | string | `"My First Post"` | Entry title |
+| `description` | string | `"Introduction"` | Short summary, or `""` |
+| `contentType` | string | `"text/plain"` | How to display `content` |
+| `content` | string | `"Hello everyone!"` | Text, CommonMark, or base64 image data |
+| `author` | object | see Example 1 | The author object of who wrote it |
+| `comments` | object | see Example 1 | First 5 comments, newest first. `count` is the total. For a friends-only entry, only `type`, `id` and `web` are shown unless you can see the entry |
+| `likes` | object | see Example 1 | First 50 likes, with the same rules as `comments` |
+| `published` | datetime string | `"2026-11-01T12:00:00Z"` | When it was first published; editing doesn't change it |
+| `visibility` | string | `"PUBLIC"` | `PUBLIC`, `UNLISTED` or `FRIENDS`. `DELETED` entries are never returned |
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `404 Not Found` | The entry doesn't exist, is deleted, or you aren't allowed to see it. The serial form has an empty body; the FQID form returns `{"detail": "Not found."}` |
+| `405 Method Not Allowed` | PUT or DELETE on the FQID form. Edit or delete through `/api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}` instead |
+
+**Pagination:** Not applicable because GET returns one entry.
+
+### GET — List an Author's Entries
+
+**Endpoint:** `GET /api/authors/{AUTHOR_SERIAL}/entries/`
+
+**Purpose:** Returns one author's entries, newest first, filtered to what the caller may see. Authors use it to find all their own entries (to edit them, review them or get their links); others use it to see an author's entries on their profile. Use `/api/stream/` instead for a feed from many authors. Other nodes shouldn't need it, because entries are pushed to their inboxes.
+
+**Authentication:** Optional. What you see depends on who you are:
+
+| Caller | Sees |
+|---|---|
+| Not logged in, or a stranger | `PUBLIC` |
+| Follower | `PUBLIC`, `UNLISTED` |
+| Friend | `PUBLIC`, `UNLISTED`, `FRIENDS` |
+| The author | All of their own entries except deleted ones |
+| Staff | All entries except deleted ones |
+
+**Query parameters:**
+
+| Parameter | Type | Required | Example | Description |
+|---|---|---|---|---|
+| `page` | integer | No | `2` | Which page to return, counting from 1. Defaults to `1`. A page past the end returns the last page; a value that isn't a number returns page 1 |
+| `size` | integer | No | `5` | How many entries per page. Defaults to `10`. Must be a positive whole number |
+
+**Example 1 — Jack reads his own entries**
+
+Request: `GET /api/authors/abc123/entries/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "entries": [
+    {entry object, "visibility": "FRIENDS", "published": "2026-11-03T08:00:00Z"},
+    {entry object, "visibility": "UNLISTED", "published": "2026-11-02T09:00:00Z"},
+    {entry object, "visibility": "PUBLIC", "published": "2026-11-01T12:00:00Z"}
+  ]
+}
+```
+
+Jack sees all three, because an author's own entries are always visible to them until deleted.
+
+**Example 2 — Greg, a follower, reads Jack's entries**
+
+**Response:** `200 OK` with the `UNLISTED` and `PUBLIC` entries only.
+
+**Example 3 — The same request while logged out**
+
+**Response:** `200 OK` with the `PUBLIC` entry only.
+
+**Example 4 — Get the second page of 5**
+
+Request: `GET /api/authors/abc123/entries/?page=2&size=5`
+
+**Response:** `200 OK` with entries 6 to 10.
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `entries` | list of objects | The entries on this page, newest first, each with the same fields as GET — Get One Entry. Empty if there are none you can see |
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `404 Not Found` | No author has that `AUTHOR_SERIAL` |
+
+**Pagination:** Paginated with `page` and `size`, as described above. No total count is returned, so to get every entry, keep increasing `page` until a page has fewer than `size` entries.
+
+### GET — Entry Image
+
+**Endpoints:**
+
+- `GET /api/authors/{AUTHOR_SERIAL}/entries/{ENTRY_SERIAL}/image`: an image hosted on this node.
+- `GET /api/entries/{ENTRY_FQID}/image`: any image entry this node has, including images other nodes sent to it.
+
+**Purpose:** Returns an image entry (`image/png;base64` or `image/jpeg;base64`) as actual image bytes rather than JSON. This is how images hosted on this node are used in CommonMark entries and `<img>` tags. Use GET — Get One Entry instead if you want the base64 text.
+
+**Using a hosted image in CommonMark:** link to the image entry's **full** id followed by `/image`. The image entry's page shows the exact text to copy, e.g.
+
+```
+![My cat](http://localhost:8000/api/authors/abc123/entries/img789/image)
+```
+
+Relative links (`/api/authors/...`) work on this node but break on other nodes. When this node displays an entry that links to an image another node sent it, the image is loaded from this node's own copy at `/api/entries/{ENTRY_FQID}/image`.
+
+**Authentication:** Optional. The same visibility rules as the image entry itself, so a friends-only image only loads for the author and their friends, even when it's linked from a public entry.
+
+**Request body:** None.
+
+**Example 1 — Load a public PNG**
+
+Request: `GET /api/authors/abc123/entries/img789/image`
+
+**Response:** `200 OK`, header `Content-Type: image/png`, and the binary image data as the body.
+
+**Example 2 — Load an image another node sent to this node**
+
+Request: `GET /api/entries/https%3A%2F%2Fnode-b.example.com%2Fapi%2Fauthors%2F333%2Fentries%2Fpic1/image`
+
+**Response:** `200 OK`, header `Content-Type: image/jpeg`, and the image bytes. They come from this node's stored copy, so this works even when node B is offline.
+
+**Example 3 — Someone who isn't a friend loads a friends-only image**
+
+**Response:** `404 Not Found`
+
+**Example 4 — The entry isn't an image**
+
+Request: `GET /api/authors/abc123/entries/post456/image`, where `post456` is `text/plain`.
+
+**Response:** `404 Not Found`
+
+**Response fields:** None. The body is the raw image, and `Content-Type` is `image/png` or `image/jpeg`.
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `404 Not Found` | The entry isn't a PNG or JPEG (including `application/base64`), is deleted, doesn't exist, or you aren't allowed to see it |
+
+**Pagination:** Not applicable because GET returns one image.
+
+### GET — Stream
+
+**Endpoint:** `GET /api/stream/` (HTML page: `/stream/`)
+
+**Purpose:** Every entry the logged-in author should know about, newest first, in one feed. This is a local API that the spec leaves to each team. Use GET — Browse Public Entries for public entries only, or GET — List an Author's Entries for one author.
+
+**Authentication:** Optional. Logged out, you get public entries only.
+
+**What's included:**
+
+| Entry | In your stream when |
+|---|---|
+| `PUBLIC` | Always, for every author on this node and every public entry other nodes sent to it |
+| `UNLISTED` | You follow the author (approved), or it's your own |
+| `FRIENDS` | You and the author are friends (both follow each other, both approved), or it's your own. For a friends-only entry from another node, it must also have been sent to your inbox |
+| `DELETED` | Never |
+
+Opening an unlisted entry from a link doesn't add it to your stream. Staff get the same stream as everyone else.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Example | Description |
+|---|---|---|---|---|
+| `page` | integer | No | `2` | Which page to return, counting from 1. Defaults to `1`. A page past the end returns the last page |
+| `size` | integer | No | `20` | How many entries per page. Defaults to `10`, at most `100`. Anything that isn't a positive number uses `10` |
+
+**Example 1 — Greg follows Jack and is friends with Lara**
+
+Request: `GET /api/stream/`
+
+**Response:** `200 OK`
+
+```json
+{
+  "entries": [
+    {entry object: Lara's FRIENDS entry},
+    {entry object: Jack's UNLISTED entry},
+    {entry object: Steph's PUBLIC entry from node B},
+    {entry object: Justin's PUBLIC entry}
+  ]
+}
+```
+
+Greg doesn't follow Justin or Steph, but he sees their public entries because everyone sees public entries in their stream.
+
+**Example 2 — Logged out**
+
+Request: `GET /api/stream/`
+
+**Response:** `200 OK` with only `PUBLIC` entries.
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `entries` | list of objects | The entries on this page, newest first, each with the same fields as GET — Get One Entry |
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `405 Method Not Allowed` | A method other than GET was used |
+
+**Pagination:** Paginated with `page` and `size`, as described above.
+
+### GET — Browse Public Entries
+
+**Endpoint:** `GET /api/entries/` (HTML page: `/entries/`)
+
+**Purpose:** Every `PUBLIC` entry this node has, from any author, newest first, so you can see what's going on beyond the authors you follow. Use GET — Stream instead to also see unlisted and friends-only entries you're allowed to see.
+
+**Authentication:** Not required. Everyone, including staff, sees the same thing: `PUBLIC` entries only.
+
+**Query parameters:** The same `page` and `size` as GET — Stream.
+
+**Example 1 — Get the two newest public entries**
+
+Request: `GET /api/entries/?size=2`
+
+**Response:** `200 OK`
+
+```json
+{
+  "entries": [
+    {entry object: newest public entry},
+    {entry object: second newest public entry}
+  ]
+}
+```
+
+**Example 2 — An invalid size**
+
+Request: `GET /api/entries/?size=abc`
+
+**Response:** `200 OK` with up to 10 entries; the default size is used.
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `entries` | list of objects | Public entries on this page, newest first, each with the same fields as GET — Get One Entry |
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `405 Method Not Allowed` | A method other than GET was used |
+
+**Pagination:** Paginated with `page` and `size`, the same as GET — Stream.
+
+### Entry Federation — Sending New Entries and Images
+
+Entries are **pushed**: when an author creates an entry, this node POSTs it to the inbox of every remote author who should have it. Other nodes never need to pull entries from this node. The Inbox API below describes the receiving side.
+
+**When it happens:** after every successful create, through `POST /api/authors/{AUTHOR_SERIAL}/entries/` and through the create-entry web page.
+
+**Who it's sent to:**
+
+| Visibility | Sent to |
+|---|---|
+| `PUBLIC`, `UNLISTED` | Every remote author with an approved follow of the author (friends are followers too) |
+| `FRIENDS` | Every remote friend (both follow each other, both approved) |
+
+- **Local authors** aren't sent anything; they read the entry from this node's database.
+- **Follows must already be approved:** the entry goes to the followers approved when it was created. Older entries aren't sent automatically when someone new follows. To catch them up, or to retry sends that failed, a node admin runs `python manage.py sync_federation` (on Heroku: `heroku run python manage.py sync_federation -a <app>`), which resends every local entry to its current audience. Editing an old entry also sends it to the current audience.
+- **Per-inbox access:** the receiving node keeps one copy of each entry, but it remembers which of its authors' inboxes received it. A friends-only copy is shown only to those authors.
+
+**What is sent:** the entry object (the same fields as GET — Get One Entry) plus an `updated` timestamp (ISO 8601), so the receiving node can ignore an older version that arrives after a newer one.
+
+**Sending images**
+
+- **Image entries** (`image/png;base64`, `image/jpeg;base64`) are sent like any other entry.
+- **Images linked from CommonMark:** when a CommonMark entry links to one of this node's image entries (`{image entry id}/image`), the image entry is sent too. It goes only to authors who received the text entry **and** are allowed to see the image under its own visibility.
+- **Not sent as images:** deleted images, `application/base64` entries, images hosted elsewhere (e.g. imgur), and links inside `text/plain` entries.
+- **How the other node shows them:** it serves its copy from its own `/api/entries/{ENTRY_FQID}/image`, so remote users don't need to log in to this node.
+
+**Example 1 — Jack posts a public entry and Steph on node B follows him**
+
+1. Jack: `POST /api/authors/abc123/entries/` with `"visibility": "PUBLIC"` -> `201`
+2. This node: `POST https://node-b.example.com/api/authors/333/inbox` with the entry object, using node B's Basic Auth credentials -> `200`
+3. The entry appears in Steph's stream on node B.
+
+**Example 2 — A public CommonMark entry with a friends-only image**
+
+Jack's `PUBLIC` entry contains `![pic](http://localhost:8000/api/authors/abc123/entries/img789/image)`, and `img789` is `FRIENDS`. Steph (a follower) and Lara (a friend) are both on node B.
+
+| Sent | To Steph's inbox | To Lara's inbox |
+|---|---|---|
+| The text entry | Yes | Yes |
+| The image entry `img789` | No | Yes |
+
+Lara sees the picture; Steph sees the text with a broken image.
+
+**Example 3 — Node B is down**
+
+Jack's create still returns `201`. The send to node B fails quietly and nothing is recorded for that inbox. Running `sync_federation` later sends it again.
+
+**Sending details:**
+
+- **Method and auth:** `POST` to `{REMOTE_AUTHOR_FQID}/inbox`, with HTTP Basic Auth using the outbound credentials under **Remote nodes**. Nodes that aren't listed, or whose outbound sharing is off, are skipped.
+- **Timeouts:** a node that doesn't connect within 3 seconds or reply within 5 is skipped for the rest of that delivery, so a slow node can't hang the author's request.
+- **Records:** every accepted send (any `2xx`) is saved in `EntryRecipient`, so later edits and deletes reach the same inboxes.
+
+
+
 ### Entry Federation — Edits and Deletions
 
 When an author edits or deletes an entry, the node sends the change to remote inboxes so other nodes can update their copies.
@@ -491,6 +882,50 @@ This tells the receiving node to hide the entry without exposing its previous co
 The node records successful deliveries in `EntryRecipient` so that future edits and deletions can be sent to the same inboxes.
 
 If the remote node cannot be reached or rejects the request, the sending function returns `False` instead of failing the author's edit or delete request.
+
+### Visibility rules
+
+Who can see an entry, for every entry endpoint and page above. The same rules apply to images, and to entries from other nodes, which keep their original visibility.
+
+| Requester | `PUBLIC` | `UNLISTED` | `FRIENDS` | `DELETED` |
+|---|---|---|---|---|
+| Not logged in | Stream, browse, author list, link | Link only | `404` | `404` |
+| Stranger | Stream, browse, author list, link | Link only | `404` | `404` |
+| Follower (approved) | Everywhere | Stream, author list, link | `404` | `404` |
+| Friend (both follow, both approved) | Everywhere | Everywhere | Stream, author list, link | `404` |
+| The author | Everywhere | Everywhere | Everywhere | `404`; only in Django admin |
+| Node admin (staff) | Everywhere | Author list, link | Author list, link | `404`; only in Django admin |
+
+- **Pending requests:** a pending follow request grants nothing.
+- **Unfollowing:** access ends right away, because following and friendship are checked on every request.
+- **Deleting:** sets `visibility` to `DELETED`. The row stays in the database, so the node admin can still see it under **Entries** in Django admin (`/admin/`), but it's gone from every API response and page.
+- **Entries from other nodes:**
+  - A friends-only copy is shown only to the local authors whose inbox it was sent to.
+  - If the other node removes everyone's access (e.g. the author changes it from public to friends-only), the copy is hidden from the stream, browse and links.
+
+### User story examples
+
+Jack is `abc123` on this node. Greg follows Jack. Jack and Lara are friends. Justin is a stranger. Steph is on node B (`https://node-b.example.com/api/authors/333`) and follows Jack.
+
+| Story | API calls |
+|---|---|
+| Entries can be images | `POST /api/authors/abc123/entries/` with `"contentType": "image/png;base64"` -> `201` |
+| Images hosted on my node for CommonMark | `GET /api/authors/abc123/entries/img789/image` -> `200` with image bytes; use `![x](http://localhost:8000/api/authors/abc123/entries/img789/image)` in a CommonMark entry |
+| Public entries | A `PUBLIC` entry appears in `GET /api/stream/` and `GET /api/entries/` for everyone, including when logged out |
+| Unlisted entries | Greg's `GET /api/stream/` includes it; Justin's doesn't, but Justin's `GET /api/authors/abc123/entries/{ENTRY_SERIAL}` -> `200` |
+| Friends-only entries | Lara's `GET /api/stream/` includes it; Greg's and Justin's `GET /api/authors/abc123/entries/{ENTRY_SERIAL}` -> `404` |
+| Friends see friends-only, unlisted and public in their stream | Lara's `GET /api/stream/` includes all three of Jack's entries |
+| Followers see unlisted and public in their stream | Greg's `GET /api/stream/` includes Jack's `UNLISTED` and `PUBLIC` entries, not `FRIENDS` |
+| Everyone sees public entries in their stream | Justin's and a logged-out `GET /api/stream/` include Jack's `PUBLIC` entry |
+| Public and unlisted visible with a link | Logged out: `GET /api/authors/abc123/entries/{ENTRY_SERIAL}` -> `200` for both |
+| Non-friends can't see friends-only entries and images | Greg: `GET .../entries/{ENTRY_SERIAL}` and `GET .../entries/{ENTRY_SERIAL}/image` -> `404` |
+| Only the node admin sees deleted entries | After `DELETE`, every API GET -> `404` (even for Jack); the entry is still listed in Django admin |
+| My entries are always visible to me until deleted | Jack's `GET /api/authors/abc123/entries/` includes his `UNLISTED` and `FRIENDS` entries |
+| Deleted entries stay in the database | After `DELETE`, the row still exists with `visibility` `DELETED` in Django admin |
+| Get a link to a public or unlisted entry | The entry's `web` field, e.g. `http://localhost:8000/authors/abc123/entries/post456` |
+| Browse public entries of everyone | `GET /api/entries/?page=1&size=10` |
+| Send my entries to remote followers and friends | Jack creates a `PUBLIC` entry -> this node POSTs it to `https://node-b.example.com/api/authors/333/inbox`; it appears in Steph's stream on node B |
+| Push images to users on other nodes | Jack's `PUBLIC` CommonMark entry links to `img789` -> both entries are POSTed to Steph's inbox; node B serves the picture from its own `/api/entries/{ENTRY_FQID}/image` |
 
 
 # Authors API
