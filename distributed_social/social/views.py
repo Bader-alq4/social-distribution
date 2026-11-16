@@ -31,7 +31,7 @@ from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
 from .visibility import visible_to, can_view_entry, is_local
-from .entry_federation import deliver_entry
+from .entry_federation import deliver_entry, sync_edited_entry
 from . import entry_federation
 
 
@@ -241,6 +241,9 @@ def api_updateentry(request, id, entry_id):
         entry.visibility = 'DELETED'
         entry.save()
 
+        # notify remote nodes that the entry was deleted
+        sync_edited_entry(entry)
+
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     # PUT updates the entry with the new data
@@ -248,6 +251,9 @@ def api_updateentry(request, id, entry_id):
     serializer.is_valid(raise_exception=True)
 
     entry = serializer.save(updated=timezone.now())
+
+    # send the edited entry to remote nodes
+    sync_edited_entry(entry)
 
     # return the updated entry
     return Response(EntrySerializer(entry, context={'request': request}).data, status=status.HTTP_200_OK)
@@ -707,6 +713,10 @@ def decorate_for_template(page_obj):
         entry.author_serial = serial_from_fqid(entry.author)
         entry.entry_serial = serial_from_fqid(entry.id)
         entry.author_display_name = auth_map.get(entry.author, "Unknown Author")
+       
+        # entries pushed from other nodes open by full ID and have no local profile page
+        entry.is_local = is_local(entry.id)
+
 
     return page_obj
 
@@ -767,9 +777,18 @@ def entry_browse(request):
 
 def entry_detail_page(request, id, entry_id):
     """Render a single entry's HTML page if the requester is allowed to view it, otherwise 404"""
-    entry_fqid = rebuild_fqid(id, entry_id)
-    entry = get_object_or_404(Entry, pk=entry_fqid)
+    entry = get_object_or_404(Entry, pk=rebuild_fqid(id, entry_id))
+    return render_entry_page(request, entry)
 
+
+def entry_detail_page_by_fqid(request, entry_fqid):
+    """HTML page for an entry by its full ID, so entries other nodes pushed to us can be opened"""
+    entry = get_object_or_404(Entry, pk=normalize_fqid(entry_fqid))
+    return render_entry_page(request, entry)
+
+
+def render_entry_page(request, entry):
+    """Render entrydetail.html for entry, or 404 if the requester can't see it"""
     requester, is_admin = get_requester_and_admin(request)
     if not can_view_entry(requester, entry, is_admin):
         raise Http404("Entry not found.")
@@ -958,7 +977,11 @@ def editentry(request, id, entry_id):
 
         # save the updated entry if the data is valid
         if serializer.is_valid():
-            serializer.save(updated=timezone.now())
+            entry = serializer.save(updated=timezone.now())
+
+            # send the edited entry to remote nodes
+            sync_edited_entry(entry)
+
             return redirect('authorprofile', id=id)
 
         # redisplay the form with validation errors if the data is invalid
@@ -997,6 +1020,10 @@ def deleteentry(request, id, entry_id):
         # soft delete
         entry.visibility = "DELETED"
         entry.save()
+
+        # notify remote nodes that the entry was deleted
+        sync_edited_entry(entry)
+        
         return redirect('authorprofile', id=id)
 
     # reject other http methods

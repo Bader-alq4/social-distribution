@@ -99,7 +99,7 @@ class EntryFqidLookupTests(TestCase):
             (self.author_c, {PUBLIC, UNLISTED}),                    # follower
             (self.author_d, {PUBLIC, UNLISTED}),                    # stranger with the link
             (None,          {PUBLIC, UNLISTED}),                    # anonymous with the link
-            (self.admin,    {PUBLIC, UNLISTED, FRIENDS, DELETED}),  # node admin
+            (self.admin,    {PUBLIC, UNLISTED, FRIENDS}),  # node admin
         ]
         for requester, expected_visible in cases:
             self._login_as(requester)

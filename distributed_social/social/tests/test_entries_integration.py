@@ -116,9 +116,10 @@ class EntryIntegrationTests(APITestCase):
                 response = self._get_as(user, entry_serial)
                 self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
-        # admin is the one exception
+        # admins can't see it through the API either; they use the Django admin
         response = self._get_as(self.admin, entry_serial)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
 
     # Test Response Shape
     def test_entry_read_shape_matches_entry_read_serializer(self):

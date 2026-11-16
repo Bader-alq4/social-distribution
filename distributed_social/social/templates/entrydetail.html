@@ -8,22 +8,25 @@
 
 <p>By {{ author_display_name }} — {{ entry.published }}</p>
 <p>Visibility: {{ entry.visibility }}</p>
+{% if entry.visibility == "PUBLIC" or entry.visibility == "UNLISTED" %}
+<p>Share link: <a href="{{ request.build_absolute_uri }}">{{ request.build_absolute_uri }}</a></p>
+{% endif %}
+
 
 <!--Convert commonMark to HTML-->
 {% if entry.contentType == "text/markdown" %}
-    <div>{{ entry.content|render_markdown }}</div>
+<div>{{ entry.content|render_markdown }}</div>
 
 <!--Browser decodes base64 data and displays image-->
 {% elif entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
-    <img
-        src="data:{{ entry.contentType }},{{ entry.content }}"
-        alt="{{ entry.title }}"
-        style="max-width: 100%; height: auto;"
-    >
+<img src="data:{{ entry.contentType }},{{ entry.content }}" alt="{{ entry.title }}"
+    style="max-width: 100%; height: auto;">
+<p>Use this image in a CommonMark entry: <code>![{{ entry.title }}]({{ entry.id }}/image)</code></p>
+
 
 <!--Display plain text content-->
 {% else %}
-    <p>{{ entry.content }}</p>
+<p>{{ entry.content }}</p>
 {% endif %}
 
 <!--Display likes-->
@@ -34,7 +37,8 @@
 </form>
 
 <!--Comment section button-->
-<a href="{% url 'comment_section_page' id=entry.author_serial entry_id=entry.entry_serial %}">View the Comment Section</a>
+<a href="{% url 'comment_section_page' id=entry.author_serial entry_id=entry.entry_serial %}">View the Comment
+    Section</a>
 
 <!--Show edit link if the user is the owner-->
 {% if is_owner %}

@@ -77,7 +77,7 @@ class EntryReadViewTests(TestCase):
             (self.author_c, {"PUBLIC", "UNLISTED"}),
             (self.author_d, {"PUBLIC", "UNLISTED"}),
             (None,          {"PUBLIC", "UNLISTED"}),
-            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
+            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS"}),
         ]
 
         for requester, expected_visible in cases:
@@ -112,7 +112,7 @@ class EntryReadViewTests(TestCase):
             (self.author_c, {"PUBLIC", "UNLISTED"}),
             (self.author_d, {"PUBLIC"}),
             (None,          {"PUBLIC"}),
-            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
+            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS"}),
         ]
 
         for requester, expected_visible in cases:
@@ -278,7 +278,7 @@ class EntryReadViewTests(TestCase):
             (self.author_c, {"PUBLIC", "UNLISTED"}),
             (self.author_d, {"PUBLIC", "UNLISTED"}),
             (None,          {"PUBLIC", "UNLISTED"}),
-            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
+            (self.admin,    {"PUBLIC", "UNLISTED", "FRIENDS"}),
         ]
 
         for requester, expected_visible in cases:
@@ -296,7 +296,7 @@ class EntryReadViewTests(TestCase):
                         f"requester={requester}, visibility={visibility}: expected {expected_status}, got {response.status_code}"
                     )
 
-    # Test Entry Image, unlisted images open for anyone with the link and deleted images only for admin
+    # Test Entry Image, unlisted images open for anyone with the link and deleted images for nobody
     def test_entry_image_unlisted_and_deleted_matrix(self):
         images = {}
         for visibility in [VisibilityType.UNLISTED, VisibilityType.DELETED]:
@@ -313,7 +313,7 @@ class EntryReadViewTests(TestCase):
             (self.author_d, {"UNLISTED"}),
             (self.author_c, {"UNLISTED"}),
             (self.author_a, {"UNLISTED"}),
-            (self.admin,    {"UNLISTED", "DELETED"}),
+            (self.admin,    {"UNLISTED"}),
         ]
 
         for requester, expected_visible in cases:
@@ -373,16 +373,17 @@ class EntryReadViewTests(TestCase):
         browse_ids = {e["id"] for e in self.client.get(self._browse_url()).json()["entries"]}
         self.assertNotIn(entry.pk, browse_ids)
 
-    # Test Entry Detail, a superuser without is_staff still counts as admin for deleted entries
-    def test_superuser_without_staff_can_read_deleted(self):
+    # Test Entry Detail, even a superuser can't read deleted entries through the API or pages
+    def test_superuser_cannot_read_deleted(self):
         superuser = Author.objects.create_user(
             username="superuser", password="x", display_name="Superuser", is_active=True, is_superuser=True
         )
         deleted = self.entries[VisibilityType.DELETED]
 
         self.client.force_login(superuser)
-        self.assertEqual(self.client.get(self._detail_url(self.author_a, deleted)).status_code, 200)
-        self.assertEqual(self.client.get(self._page_url(self.author_a, deleted)).status_code, 200)
+        self.assertEqual(self.client.get(self._detail_url(self.author_a, deleted)).status_code, 404)
+        self.assertEqual(self.client.get(self._page_url(self.author_a, deleted)).status_code, 404)
+
 
     # Test Entry Browse, admin rights don't pull deleted or unlisted entries into browse
     def test_browse_as_admin_is_still_public_only(self):
