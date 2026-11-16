@@ -14,7 +14,11 @@ def _require_entry_access(author_id, entry_id):
         entry = Entry.objects.get(pk=entry_id)
     except Entry.DoesNotExist:
         raise ValueError("Entry not found.")
-    if not (
+    from .visibility import available_copies
+    if (entry.visibility == 'FRIENDS' and entry.inboxes.exists()
+            and not entry.inboxes.filter(author=author_id, revoked=False).exists()):
+        raise ValueError('Entry not found.')
+    if not available_copies(Entry.objects.filter(pk=entry_id)).exists() or not (
         entry.visibility in ("PUBLIC", "UNLISTED")
         or (entry.visibility == "FRIENDS" and (
             author_id == entry.author or are_friends(author_id, entry.author)
@@ -27,7 +31,10 @@ def create_comment(author_id, entry_id, content, content_type="text/plain"):
     _require_entry_access(author_id, entry_id)
     if not isinstance(content, str) or not content.strip():
         raise ValueError("Comment content is required.")
-    return Comment.objects.create(author=author_id, entry=entry_id, comment = content, contentType=content_type)
+    comment = Comment.objects.create(author=author_id, entry=entry_id, comment = content, contentType=content_type)
+    from .activity_federation import deliver_activity
+    deliver_activity(comment)
+    return comment
 
 
 def like_comment(author_id, comment_id):
@@ -38,10 +45,14 @@ def like_comment(author_id, comment_id):
         raise Comment.DoesNotExist("This comment does not exist.")
 
     _require_entry_access(author_id, comment.entry)
-    return Like.objects.get_or_create(
+    like, created = Like.objects.get_or_create(
         author=author_id,
         object=comment.id
     )
+    if created:
+        from .activity_federation import deliver_activity
+        deliver_activity(like)
+    return like, created
 
 def get_comments(user_id, entry_id):
     "retrieve all comments on an entry if you are friends with the author"

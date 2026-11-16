@@ -26,6 +26,13 @@ def can_view_entry(requester, entry, is_admin):
     if entry.visibility == VisibilityType.DELETED:
         return False
 
+    if entry.inboxes.exists():
+        if not entry.inboxes.filter(revoked=False).exists():
+            return False
+        if entry.visibility == VisibilityType.FRIENDS and not is_admin:
+            if not entry.inboxes.filter(author=_pk(requester), revoked=False).exists():
+                return False
+
     # Admins can view all entries
     if is_admin:
         return True
@@ -60,6 +67,16 @@ def visible_to(queryset, requester, is_admin):
 
     # hide deleted entries from everyone
     queryset = queryset.exclude(visibility=VisibilityType.DELETED)
+    queryset = available_copies(queryset)
+    from django.db.models import Exists, OuterRef
+    from .models import EntryInbox
+    receipts = EntryInbox.objects.filter(entry_id=OuterRef('pk'))
+    queryset = queryset.alias(
+        received_here=Exists(receipts.filter(author=_pk(requester), revoked=False)),
+        receipt_tracked=Exists(receipts),
+    )
+    if not is_admin:
+        queryset = queryset.filter(~Q(visibility=VisibilityType.FRIENDS) | Q(receipt_tracked=False) | Q(received_here=True))
 
     # admins can see all non-deleted entries
     if is_admin:
@@ -87,7 +104,17 @@ def visible_to(queryset, requester, is_admin):
 
 # True if the author ID belongs to an author hosted on this node
 def is_local(author_id):
-    return author_id.startswith(HOST_PREFIX)
+    return isinstance(author_id, str) and author_id.startswith(HOST_PREFIX + 'api/authors/')
+
+
+def available_copies(queryset):
+    """Keep legacy/local rows, but hide remote copies revoked from every inbox."""
+    from django.db.models import Exists, OuterRef
+    from .models import EntryInbox
+    receipts = EntryInbox.objects.filter(entry_id=OuterRef('pk'))
+    return queryset.alias(
+        has_inboxes=Exists(receipts), has_access=Exists(receipts.filter(revoked=False)),
+    ).filter(Q(has_inboxes=False) | Q(has_access=True))
 
 # IDs of every author an entry should be delivered to (same rules as visible_to)
 def audience(entry):

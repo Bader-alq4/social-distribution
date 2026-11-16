@@ -13,7 +13,7 @@ class AuthorSerializer(serializers.ModelSerializer):
     # Permit an explicit FQID when importing an author; otherwise use its default.
     id = serializers.URLField(max_length=MAX_URL_LEN, required=False)
     # convert snake_case to camelCase, and other styistic conversions
-    profileImage = serializers.URLField(source="profile_image")
+    profileImage = serializers.URLField(source="profile_image", allow_blank=True)
     displayName = serializers.CharField(source="display_name")
     
 
