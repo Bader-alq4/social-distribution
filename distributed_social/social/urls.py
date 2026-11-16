@@ -13,6 +13,7 @@ urlpatterns = [
     path('api/authors/<str:id>/', views.api_authorprofile, name='api_authorprofile'),
     path('authors/<str:id>/edit/', views.editprofile, name='editprofile'),
     path('api/authors/<str:id>/edit/', views.api_editprofile, name='api_editprofile'),
+    path('api/authors/<str:serial>/inbox', views.inbox, name='inbox'),
     
     path('api/authors/<str:serial>/following/<path:foreign_fqid>/', views.following_detail, name='following_detail'),
     path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='followers_detail'),
@@ -22,8 +23,8 @@ urlpatterns = [
     path('authors/<str:id>/follow/', views.follow_author, name='follow_author'),
     path('authors/<str:id>/unfollow/', views.unfollow_author, name='unfollow_author'),
     path('follow-requests/', views.follow_requests_page, name='follow_requests_page'),
-    path('follow-requests/<str:id>/approve/', views.approve_follower, name='approve_follower'),
-    path('follow-requests/<str:id>/deny/', views.deny_follower, name='deny_follower'),
+    path('follow-requests/approve/', views.approve_follower, name='approve_follower'),
+    path('follow-requests/deny/', views.deny_follower, name='deny_follower'),
 
     path("api/stream/", views.stream_api, name="stream_api"),
     path("stream/", views.stream_page, name="stream_page"),

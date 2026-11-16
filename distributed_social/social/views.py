@@ -30,8 +30,9 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
-from .visibility import visible_to, can_view_entry
-from .entry_federation import deliver_entry, sync_edited_entry
+from .visibility import visible_to, can_view_entry, is_local
+from .entry_federation import deliver_entry
+from . import entry_federation
 
 
 # Create your views here.
@@ -75,9 +76,9 @@ def authorprofile(request, id):
     if request.user.is_authenticated:
         if request.user.id == author.id:
             # the owner sees who follows them, who they follow, and their friends
-            context['followers'] = Author.objects.filter(id__in=follows.followers(author.id))
-            context['following'] = Author.objects.filter(id__in=follows.following(author.id))
-            context['friends'] = Author.objects.filter(id__in=follows.friends(author.id))
+            context['followers'] = authors_for_display(list(follows.followers(author.id)))
+            context['following'] = authors_for_display(list(follows.following(author.id)))
+            context['friends'] = authors_for_display(list(follows.friends(author.id)))
         else:
             # other authors see a Follow / Unfollow button
             context['follow_state'] = follows.follow_state(request.user.id, author.id)
@@ -149,6 +150,32 @@ def api_authors(request):
         "type": "authors",
         "authors": AuthorSerializer(page_authors, many=True).data,
     })
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def inbox(request, serial):
+    if not getattr(request.user, 'is_node', False):
+        return Response({"detail": "Only nodes can post to the inbox."}, status=status.HTTP_403_FORBIDDEN)
+
+    # the author must live on this node
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
+    get_object_or_404(Author, id=author_id)
+
+    data = request.data if isinstance(request.data, dict) else {}
+    node_host = request.auth.api_base_url  # the node that sent this
+    kind = str(data.get('type', '')).lower()
+
+    try:
+        if kind == 'entry':
+            entry_federation.store_remote_entry(data, node_host)
+        elif kind == 'follow':
+            entry_federation.store_follow_request(data, node_host, author_id)
+        else:
+            return Response({"detail": "Unsupported type."}, status=status.HTTP_400_BAD_REQUEST)
+    except entry_federation.RemoteEntryError as error:
+        return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(status=status.HTTP_200_OK)
 
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
@@ -295,20 +322,47 @@ def following_detail(request, serial, foreign_fqid):
         return Response(status=status.HTTP_404_NOT_FOUND)
     
     if request.method == "PUT":
-        if not Author.objects.filter(id=foreign_fqid).exists():
-            return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
-        
-        try: 
-            follow, created = follows.request_follow(author.id, foreign_fqid)
-        except ValueError as e:
-            return Response({"detail": str(e)},
-                            status=status.HTTP_400_BAD_REQUEST)
-        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-        return Response(FollowingSerializer(follow).data, status=code)
+        if is_local(foreign_fqid):
+            return follow_local_author(author, foreign_fqid)
+        return follow_remote_author(author, foreign_fqid)
     
     if follows.unfollow(author.id, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
+
+def follow_local_author(author, foreign_fqid):
+    """PUT on following_detail for an author on this node: a pending request"""
+    if not Author.objects.filter(id=foreign_fqid).exists():
+        return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
+    try:
+        follow, created = follows.request_follow(author.id, foreign_fqid)
+    except ValueError as e:
+        return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return Response(FollowingSerializer(follow).data, status=code)
+
+def follow_remote_author(author, foreign_fqid):
+    """
+    PUT on following_detail for an author on another node
+    Spe: our node sends the follow request to their inbox, and can treat the author as followed without waiting for an answer
+    """
+    profile = entry_federation.fetch_remote_author(foreign_fqid)
+    if profile is None:
+        return Response({"detail": "No such author."}, status=status.HTTP_404_NOT_FOUND)
+    
+    # keep a local copy of their profile so they show by name in our lists
+    entry_federation.import_author(profile)
+    
+    follow, created = follows.request_follow(author.id, foreign_fqid, accepted=True)
+    # pass their profile so the follow request has their full author object, with their own host
+    data = FollowingSerializer(follow, context={"authors": {foreign_fqid: profile}}).data
+    
+    if created and not entry_federation.post_to_inbox(entry_federation.inbox_for(foreign_fqid), data):
+        follow.delete()
+        return Response({"detail": "Could not reach the author's node."}, status=status.HTTP_502_BAD_GATEWAY)
+    
+    code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return Response(data, status=code)
 
 @api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
@@ -564,25 +618,40 @@ def unfollow_author(request, id):
     follows.unfollow(request.user.id, target.id)
     return redirect('authorprofile', id=id)
 
+def authors_for_display(author_ids):
+    """
+    Name and profile link for each author id, local or remote
+    authors we don't have stored are still listed, but by their id.
+    """
+    names = dict(Author.objects.filter(id__in=author_ids).values_list("id", "display_name"))
+    return [
+        {
+            "id": author_id,
+            "name": names.get(author_id, author_id),
+            "serial": serial_from_fqid(author_id) if is_local(author_id) else None
+        }
+        for author_id in author_ids
+    ]
+
 @login_required
 def follow_requests_page(request):
-    """List the logged-in author's pending follow requests"""
+    """List the logged-in author's pending follow requests, local or remote"""
     pending = follows.pending_request(request.user.id)
-    requesters = Author.objects.filter(id__in=pending.values_list("follower", flat=True))
+    requesters = authors_for_display(list(pending.values_list("follower", flat=True)))
     return render(request, 'follow_requests.html', {'requesters': requesters})
 
 @login_required
 @require_POST
-def approve_follower(request, id):
-    """Approve the follow request from author `id`"""
-    follows.accept_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+def approve_follower(request):
+    """Approve the follow request from author whose full id is posted as follower_id"""
+    follows.accept_follower(request.user.id, request.POST.get("follower_id", ""))
     return redirect('follow_requests_page')
 
 @login_required
 @require_POST
-def deny_follower(request, id):
-    """Deny the follow request from author `id`"""
-    follows.remove_follower(request.user.id, HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
+def deny_follower(request):
+    """Deny the follow request from author whose full id is posted as follower_id"""
+    follows.remove_follower(request.user.id, request.POST.get("follower_id", ""))
     return redirect('follow_requests_page')
 
 # Entry Views
