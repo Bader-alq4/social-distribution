@@ -364,6 +364,16 @@ def follow_remote_author(author, foreign_fqid):
     code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return Response(data, status=code)
 
+@login_required
+@require_POST
+def follow_by_id(request):
+    """Follow form on profile: follow a remote author by their full id"""
+    author_id = request.POST.get("author_id", "").strip().rstrip("/")
+    response = follow_remote_author(request.user, author_id)
+    if response.status_code >= 400:
+        messages.error(request, response.data["detail"])
+    return redirect("authorprofile", id=request.user.serial)
+
 @api_view(["GET", "PUT", "DELETE"])
 @permission_classes([IsAuthenticated])
 def followers_detail(request, serial, foreign_fqid):

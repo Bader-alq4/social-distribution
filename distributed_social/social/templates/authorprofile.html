@@ -73,6 +73,16 @@
         {% endfor %}
     </ul>
 
+    <h2>Follow a remote author</h2>
+    {% for message in messages %}
+    <p>{{ message }}</p>
+    {% endfor %}
+    <form method="post" action="{% url 'follow_by_id' %}">
+        {% csrf_token %}
+        <input type="url" name="author_id" placeholder="Author_id, e.g. http://node-b.example.com/api/authors/333" required>
+        <button type="submit">Follow</button>
+    </form>
+
     <h2>Following</h2>
     <ul>
         {% for followed in following %}
