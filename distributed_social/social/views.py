@@ -50,7 +50,9 @@ def signup(request):
     return render(request, 'signup.html', {'form': form})
 
 def index(request):
-    authors =  Author.objects.all()
+    authors = Author.objects.filter(
+        id__startswith=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX, is_active=True,
+    ).order_by('date_joined', 'id')
     show_admin_link = False
     if request.user.pk is not None:
         pk = request.user.pk
