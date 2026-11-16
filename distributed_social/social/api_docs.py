@@ -60,7 +60,8 @@ def schemas():
         'Entry': obj({**entry_write['properties'], 'type': {'type': 'string', 'enum': ['entry']},
                       'id': URL, 'web': URL, 'author': ref('Author'), 'published': DATE,
                       'visibility': {'type': 'string', 'enum': list(VisibilityType.values)},
-                      'comments': ref('Comments'), 'likes': ref('Likes')}),
+                      'comments': ref('Comments'), 'likes': ref('Likes'), 'updated': DATE,
+                      'revoked': {'type': 'boolean', 'description': 'With DELETED, revoke this inbox only; a later entry can regrant access.'}}),
         'Like': obj({'type': {'type': 'string', 'enum': ['like']}, 'id': URL,
                      'author': ref('Author'), 'object': URL, 'published': DATE}),
         'Comment': obj({'type': {'type': 'string', 'enum': ['comment']}, 'id': URL,
@@ -87,7 +88,9 @@ def schemas():
         'Entry delivery/update: contentType is required unless visibility is DELETED. '
         'DELETED notices need only type, id, author.id and visibility. '
         'The entry ID must be under author.id/entries/ and author.id must belong to the authenticated node. '
-        'Nested comments and likes are ignored; deleted copies cannot be revived.')
+        'Nested comments and likes are merged as origin-relayed previews. '
+        'DELETED is permanent unless revoked is true, which revokes only this inbox. '
+        'An optional updated timestamp prevents older entry versions replacing newer ones.')
     result['EntryWrite']['example'] = {
         'title': 'Hello, federation!', 'description': 'My first entry',
         'contentType': 'text/plain', 'content': 'Hello from Goldenrod.', 'visibility': 'PUBLIC',
@@ -220,13 +223,13 @@ def build_schema():
                          if kind == 'following' else 'Owner only; no body. Approves an existing pending request; absent request returns 404.'))
         add(path, 'delete', 'Unfollow author' if kind == 'following' else 'Remove follower', 'Follows', auth=True,
             codes={'204': response('Relationship removed; empty response.')},
-            description='Owner only; no body. Removes the relationship or pending request. Missing relationship returns 404.')
+            description='Owner or the enabled peer hosting foreign_fqid; no body. Owner requests notify remote peers, retaining failed notifications for sync_federation retries. Peer requests are idempotent and limited to their own authors. Missing local-owner relationships return 404.')
     add(root + 'follow_requests/', 'get', 'List pending follow requests', 'Follows', auth=True,
         output=obj({'type': {'type': 'string', 'enum': ['follow_requests']}, 'follow_requests': array(ref('Follow'))}),
         description='Owner only. Pending incoming follow activities, without pagination.')
     add(root + 'inbox', 'post', 'Receive federated activity', 'Federation', auth=True,
-        body={'oneOf': [ref('RemoteEntry'), ref('Follow')]}, codes={'200': response('Activity accepted; empty response.')},
-        description='Registered enabled remote nodes only, using inbound HTTP Basic credentials. Local user credentials or sessions return 403. Accepts entry creation, updates and DELETED notices, or follow requests addressed to this local author. Other activity types (including comments and likes) return 400. Sender IDs must belong to the authenticated node.')
+        body={'oneOf': [ref('RemoteEntry'), ref('Follow'), ref('Comment'), ref('Like')]}, codes={'200': response('Activity accepted; empty response.')},
+        description='Registered enabled remote nodes only, using inbound HTTP Basic credentials. Local user credentials or sessions return 403. Accepts entries, follow requests, comments, and likes. Comments and likes must target an accessible entry (or its comment) owned by this inbox author. Sender IDs must belong to the authenticated node; repeated activities are idempotent.')
     paths[root + 'inbox']['post']['security'] = [{'basicAuth': []}]
     return {
         'openapi': '3.0.3',

@@ -28,8 +28,11 @@ fields, response formats, errors, and whether a response is empty or redirects.
 
 Basic node authentication establishes the sending node's identity; it does not
 make the node a local author or grant profile/entry/follow ownership. Only the
-inbox accepts node-delivered `entry` and `follow` activities; comment and like
-activities are not supported by the inbox.
+inbox accepts node-delivered `entry`, `follow`, `comment`, and `like` activities.
+Comments and likes go to the entry owner's inbox, including likes on comments;
+the owner redistributes updated entry previews to the permitted audience.
+Node-authenticated DELETE requests may remove follow relationships involving
+that node's own authors, but cannot change unrelated relationships.
 
 ## Identifiers and paths
 
@@ -66,6 +69,12 @@ Create and replace entry bodies use camelCase field names and require `title`,
 a data URL prefix; image endpoints return decoded binary bytes. Use DELETE for
 local entry deletion, which marks the entry DELETED and synchronizes remote copies.
 Only remote inbox deletion notices accept `visibility: DELETED` in JSON.
+
+An optional `revoked: true` on a DELETED notice removes access for the receiving
+inbox without permanently deleting the shared cached entry. Ordinary DELETED
+notices retain permanent tombstones, including when the entry was not previously
+received. Later valid deliveries may restore revoked access. The optional
+`updated` timestamp orders entry content versions when supplied by the origin.
 
 Example creation with a local account (curl prompts for the password):
 

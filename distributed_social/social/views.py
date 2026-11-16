@@ -30,9 +30,16 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 from .models import Entry, Following, VisibilityType, ContentType
 from .utils import rebuild_fqid, rebuild_author_fqid, serial_from_fqid, normalize_fqid
-from .visibility import visible_to, can_view_entry, is_local
+from .visibility import visible_to, can_view_entry, is_local, available_copies
 from .entry_federation import deliver_entry, sync_edited_entry
 from . import entry_federation
+from . import activity_federation
+
+
+class IsLocalAuthor(IsAuthenticated):
+    def has_permission(self, request, view):
+        return super().has_permission(request, view) and not getattr(request.user, 'is_node', False)
+
 
 
 # Create your views here.
@@ -168,9 +175,13 @@ def inbox(request, serial):
 
     try:
         if kind == 'entry':
-            entry_federation.store_remote_entry(data, node_host)
+            entry_federation.store_remote_entry(data, node_host, author_id)
         elif kind == 'follow':
             entry_federation.store_follow_request(data, node_host, author_id)
+        elif kind in ('comment', 'like'):
+            activity, created = activity_federation.store_activity(data, node_host, recipient=author_id)
+            if created:
+                activity_federation.deliver_activity(activity)
         else:
             return Response({"detail": "Unsupported type."}, status=status.HTTP_400_BAD_REQUEST)
     except entry_federation.RemoteEntryError as error:
@@ -313,6 +324,9 @@ def following_detail(request, serial, foreign_fqid):
     PUT: sends a follow request to FOREIGN_AUTHOR_FQID
     DELETE: unfollow FOREIGN_AUTHOR_FQID
     """
+    foreign_fqid = normalize_fqid(foreign_fqid)
+    if getattr(request.user, 'is_node', False) and request.method == 'DELETE':
+        return remove_node_relationship(request, serial, foreign_fqid, 'following')
     author, error = get_owner(request, serial)
     if error:
         return error
@@ -327,9 +341,24 @@ def following_detail(request, serial, foreign_fqid):
             return follow_local_author(author, foreign_fqid)
         return follow_remote_author(author, foreign_fqid)
     
+    if not is_local(foreign_fqid):
+        entry_federation.notify_relationship_removal(foreign_fqid, 'followers', author.id)
     if follows.unfollow(author.id, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
+
+def remove_node_relationship(request, serial, foreign_fqid, collection):
+    try:
+        entry_federation.validate_author({'id': foreign_fqid}, request.auth.api_base_url)
+    except entry_federation.RemoteEntryError as error:
+        return Response({'detail': str(error)}, status=403)
+    author = get_object_or_404(Author, id=rebuild_author_fqid(serial))
+    if collection == 'following':
+        follows.unfollow(author.id, foreign_fqid)
+    else:
+        follows.remove_follower(author.id, foreign_fqid)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 def follow_local_author(author, foreign_fqid):
     """PUT on following_detail for an author on this node: a pending request"""
@@ -361,6 +390,10 @@ def follow_remote_author(author, foreign_fqid):
     if created and not entry_federation.post_to_inbox(entry_federation.inbox_for(foreign_fqid), data):
         follow.delete()
         return Response({"detail": "Could not reach the author's node."}, status=status.HTTP_502_BAD_GATEWAY)
+
+    from .models import PendingFollowRemoval
+    PendingFollowRemoval.objects.filter(remote_author=foreign_fqid, local_author=author.id,
+                                       collection='followers').delete()
     
     code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return Response(data, status=code)
@@ -383,6 +416,9 @@ def followers_detail(request, serial, foreign_fqid):
     PUT: approve FOREIGN_AUTHOR_FQID's follow request
     DELETE: deny the request, or remove the follower
     """
+    foreign_fqid = normalize_fqid(foreign_fqid)
+    if getattr(request.user, 'is_node', False) and request.method == 'DELETE':
+        return remove_node_relationship(request, serial, foreign_fqid, 'followers')
     if request.method == "GET":
         # Spec: [local, remote], so any logged-in caller may check this
         author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
@@ -400,6 +436,8 @@ def followers_detail(request, serial, foreign_fqid):
             return Response(author_json(foreign_fqid))
         return Response(status=status.HTTP_404_NOT_FOUND)
     
+    if not is_local(foreign_fqid):
+        entry_federation.notify_relationship_removal(foreign_fqid, 'following', author.id)
     if follows.remove_follower(author.id, foreign_fqid):
         return Response(status=status.HTTP_204_NO_CONTENT)
     return Response(status=status.HTTP_404_NOT_FOUND)
@@ -438,7 +476,7 @@ def entry_comments_legacy(request, entry_id):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsLocalAuthor])
 def create_comment(request, entry_id):
     content = request.data.get("comment")
     content_type = request.data.get("contentType")
@@ -473,7 +511,7 @@ def create_comment(request, entry_id):
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsLocalAuthor])
 def like_comment(request, comment_id):
     try:
         like, created = comments.like_comment(
@@ -497,9 +535,9 @@ def like_comment(request, comment_id):
 
     return Response(serializer.data, status=code)
 
-def comment_section_page(request, id, entry_id):
+def comment_section_page(request, id=None, entry_id=None, entry_fqid=None):
     """Render the comment section for an entry."""
-    entry_fqid = rebuild_fqid(id, entry_id)
+    entry_fqid = normalize_fqid(entry_fqid) if entry_fqid else rebuild_fqid(id, entry_id)
     entry = get_object_or_404(Entry, pk=entry_fqid)
 
     requester, is_admin = get_requester_and_admin(request)
@@ -535,9 +573,9 @@ def comment_section_page(request, id, entry_id):
 
 @login_required
 @require_POST
-def create_comment_page(request, id, entry_id):
+def create_comment_page(request, id=None, entry_id=None, entry_fqid=None):
     if request.method == "POST":
-        entry_fqid = rebuild_fqid(id, entry_id)
+        entry_fqid = normalize_fqid(entry_fqid) if entry_fqid else rebuild_fqid(id, entry_id)
 
         content = request.POST.get("comment")
 
@@ -551,17 +589,17 @@ def create_comment_page(request, id, entry_id):
         except ValueError as e:
             return HttpResponse(str(e), status=400)
         # Then redirect back to the comment section
-        return redirect('comment_section_page', id=id, entry_id=entry_id)
+        return redirect('comment_section_fqid', entry_fqid=entry_fqid)
 
     # Handle invalid requests or missing comment text
     return HttpResponse("Invalid request", status=400)
 
 @login_required
-def like_comment_page(request, id, entry_id, comment_id):
+def like_comment_page(request, comment_id, id=None, entry_id=None, entry_fqid=None):
     if request.method != "POST":
         return HttpResponse("Invalid request", status=400)
 
-    entry_fqid = rebuild_fqid(id, entry_id)
+    entry_fqid = normalize_fqid(entry_fqid) if entry_fqid else rebuild_fqid(id, entry_id)
     entry = get_object_or_404(Entry, pk=entry_fqid)
 
     requester, is_admin = get_requester_and_admin(request)
@@ -580,9 +618,8 @@ def like_comment_page(request, id, entry_id, comment_id):
         return HttpResponse(str(e), status=400)
 
     return redirect(
-        'comment_section_page',
-        id=id,
-        entry_id=entry_id
+        'comment_section_fqid',
+        entry_fqid=entry_fqid
     )
 
 @api_view(["GET"])
@@ -629,6 +666,16 @@ def unfollow_author(request, id):
     follows.unfollow(request.user.id, target.id)
     return redirect('authorprofile', id=id)
 
+@login_required
+@require_POST
+def unfollow_by_id(request):
+    target = request.POST.get('author_id', '').strip().rstrip('/')
+    if not is_local(target):
+        entry_federation.notify_relationship_removal(target, 'followers', request.user.id)
+    follows.unfollow(request.user.id, target)
+    return redirect('authorprofile', id=request.user.serial)
+
+
 def authors_for_display(author_ids):
     """
     Name and profile link for each author id, local or remote
@@ -662,7 +709,10 @@ def approve_follower(request):
 @require_POST
 def deny_follower(request):
     """Deny the follow request from author whose full id is posted as follower_id"""
-    follows.remove_follower(request.user.id, request.POST.get("follower_id", ""))
+    follower_id = request.POST.get('follower_id', '')
+    if not is_local(follower_id):
+        entry_federation.notify_relationship_removal(follower_id, 'following', request.user.id)
+    follows.remove_follower(request.user.id, follower_id)
     return redirect('follow_requests_page')
 
 # Entry Views
@@ -688,7 +738,7 @@ def stream_page(request):
 
 @api_view(['GET'])
 def browse_page(request):
-    public_entries = Entry.objects.filter(visibility=VisibilityType.PUBLIC)
+    public_entries = available_copies(Entry.objects.filter(visibility=VisibilityType.PUBLIC))
     page_obj = decorate_for_template(paginate_entries(public_entries, request))
     return render(request, 'browse.html', {'page_obj': page_obj})
 
@@ -779,7 +829,7 @@ def entry_browse(request):
     anyone regardless of authentication."""
     requester, is_admin = get_requester_and_admin(request)
 
-    queryset = Entry.objects.exclude(visibility=VisibilityType.DELETED)
+    queryset = available_copies(Entry.objects.exclude(visibility=VisibilityType.DELETED))
     queryset = queryset.filter(visibility=VisibilityType.PUBLIC)
     queryset = queryset.order_by('-published')
 
@@ -1108,11 +1158,11 @@ def comment_likes(request, author_serial, comment_serial):
     return _collection_response(request, 'likes', comment.id, web_url(entry.id))
 # Likes
 @login_required
-def like_entry_page(request, id, entry_id):
+def like_entry_page(request, id=None, entry_id=None, entry_fqid=None):
     if request.method != "POST":
         return HttpResponse("Invalid request", status=400)
 
-    entry_fqid = rebuild_fqid(id, entry_id)
+    entry_fqid = normalize_fqid(entry_fqid) if entry_fqid else rebuild_fqid(id, entry_id)
 
     try:
         like, created = likes.like_entry(
@@ -1125,9 +1175,8 @@ def like_entry_page(request, id, entry_id):
         return HttpResponse(str(e), status=400)
 
     return redirect(
-        'entry_detail_page',
-        id=id,
-        entry_id=entry_id
+        'entry_detail_page_fqid',
+        entry_fqid=entry_fqid
     )
 
 @api_view(["GET"])

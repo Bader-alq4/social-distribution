@@ -87,7 +87,7 @@
     <form method="post" action="{% url 'follow_by_id' %}">
         {% csrf_token %}
         <input type="url" name="author_id" placeholder="Author_id, e.g. http://node-b.example.com/api/authors/333" required>
-        <button type="submit">Follow</button>
+        <button type="submit">Follow remote author</button>
     </form>
 
     <h2>Following</h2>
@@ -98,6 +98,11 @@
             <a href="{% url 'authorprofile' id=followed.serial %}">{{ followed.name }}</a>
             {% else %}
             {{ followed.name }} (remote)
+            <form method="post" action="{% url 'unfollow_by_id' %}">
+                {% csrf_token %}
+                <input type="hidden" name="author_id" value="{{ followed.id }}">
+                <button type="submit">Unfollow</button>
+            </form>
             {% endif %}
         </li>
         {% empty %}
