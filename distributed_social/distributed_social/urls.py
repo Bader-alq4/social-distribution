@@ -18,8 +18,11 @@ from django.contrib import admin
 from django.urls import path, include
 
 from social import views as social_views
+from social import api_docs
 
 urlpatterns = [
+    path('api/docs/', api_docs.swagger_ui, name='swagger_ui'),
+    path('api/schema/', api_docs.openapi_schema, name='openapi_schema'),
     path('admin/quick-verify', social_views.admin_verify_users, name='admin_verify_users'),
     path('admin/', admin.site.urls),
     path('', include('social.urls')),

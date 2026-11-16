@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goldenrod API documentation</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui.css">
+</head>
+<body>
+  <nav><a href="{% url 'index' %}">Home</a> · <a href="{% url 'login' %}">Log in for session requests</a> · <a href="{% url 'openapi_schema' %}">OpenAPI JSON</a></nav>
+  <div id="swagger-ui"></div>
+  <noscript>Enable JavaScript to use Swagger UI, or download the OpenAPI JSON above.</noscript>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      url: "{% url 'openapi_schema' %}",
+      dom_id: '#swagger-ui',
+      deepLinking: true,
+      validatorUrl: null,
+      requestInterceptor: function (request) {
+        if (new URL(request.url, window.location.href).origin === window.location.origin) {
+          request.credentials = 'same-origin';
+          if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) {
+            request.headers['X-CSRFToken'] = '{{ csrf_token|escapejs }}';
+          }
+        }
+        return request;
+      }
+    });
+  </script>
+</body>
+</html>
