@@ -806,6 +806,194 @@ Justin submits the form for Jack's profile.
 | #7 Edit my profile: name, description, picture, and GitHub | `PUT /api/authors/abc123/` with `{"displayName": "Jack Smith"}` returns `200`. Description is edited on the edit profile page |
 | #8 Manage my profile in the web browser | Page: `/authors/abc123/edit/` submits to `POST /api/authors/abc123/edit/`, which redirects back to `/authors/abc123/` |
 
+# Inbox API
+
+Code: `inbox` in `social/views.py`, `store_remote_entry` and `store_follow_request` in `social/entry_federation.py`, `NodeBasicAuthentication` in `social/authentication.py`. Tests: `social/tests/test_entry_federation.py`, `social/tests/test_remote_follows.py`, `social/tests/test_node_auth.py`.
+
+### POST — Send to an Author's Inbox
+
+**Endpoint:** `POST /api/authors/{AUTHOR_SERIAL}/inbox` (no trailing slash)
+
+**Purpose:** How another node delivers something to an author on this node: a new, edited or deleted entry from someone they follow, or a follow request. Nothing is kept in a separate "inbox" table; an entry is saved as a normal entry (so it shows in the stream) and a follow request is saved as a pending request (so it shows under Follow requests). Only other nodes use this endpoint. A local author never posts here; to follow someone use PUT on `following/{FOREIGN_AUTHOR_FQID}/`, and to create an entry use POST on `entries/`.
+
+**Authentication:** Required, as a remote node using HTTP Basic Auth. The node sends the header `Authorization: Basic <base64 of username:password>`, using the inbound username and password this node's admin set for it under **Remote nodes** (see `docs/remote-nodes.md`). Inbound must be enabled for that node. A logged-in local author is refused with `403`.
+
+**Request body:** One JSON object. Its `type` decides what happens:
+
+| `type` | What it is | What this node does |
+|---|---|---|
+| `"entry"` | An entry object | Saves or updates its copy of the entry. `visibility: "DELETED"` hides the copy |
+| `"follow"` | A follow request object | Saves a pending follow request for `AUTHOR_SERIAL` |
+
+Any other `type` gets `400`.
+
+**Entry fields:**
+
+| Field | Type | Required | Example | Description |
+|---|---|---|---|---|
+| `type` | string | Yes | `"entry"` | Must be `"entry"` |
+| `id` | string (URL) | Yes | `"http://node-b.example.com/api/authors/333/entries/999"` | The entry's full ID. Must start with its author's `id` followed by `/entries/` |
+| `author` | object | Yes | `{"id": "http://node-b.example.com/api/authors/333", ...}` | The author object of whoever wrote it. Must have an `id`, and that author must live on the node sending the request. `displayName`, `profileImage` and `github` are saved so the name shows next to the entry |
+| `visibility` | string | Yes | `"PUBLIC"` | `"PUBLIC"`, `"UNLISTED"`, `"FRIENDS"` or `"DELETED"` |
+| `contentType` | string | Yes, unless deleting | `"text/plain"` | `"text/plain"`, `"text/markdown"`, `"image/png;base64"`, `"image/jpeg;base64"` or `"application/base64"` |
+| `content` | string | No | `"Hello from node B"` | The text, or base64 data for an image. Image content must be valid base64 |
+| `title` | string | No | `"My first entry"` | Defaults to empty |
+| `description` | string | No | `"A short summary"` | Defaults to empty |
+| `published` | string (ISO 8601) | No | `"2026-11-16T10:00:00+00:00"` | When it was first published. Defaults to now |
+
+**Follow request fields:**
+
+| Field | Type | Required | Example | Description |
+|---|---|---|---|---|
+| `type` | string | Yes | `"follow"` | Must be `"follow"` |
+| `actor` | object | Yes | `{"id": "http://node-b.example.com/api/authors/333", ...}` | The author object of who wants to follow. Must have an `id` and live on the sending node |
+| `object` | object | Yes | `{"id": "http://localhost:8000/api/authors/222", ...}` | The author object of who they want to follow. Its `id` must be the author this inbox belongs to |
+| `summary` | string | No | `"Steph wants to follow Lara"` | Ignored |
+
+**Example 1 — Node B sends a new entry**
+
+Steph (on node B) posts a public entry, and Lara (serial `222`, on this node) follows her.
+
+Request: `POST /api/authors/222/inbox`
+
+```http
+Authorization: Basic bm9kZS1iOnNlY3JldA==
+Content-Type: application/json
+```
+
+```json
+{
+  "type": "entry",
+  "id": "http://node-b.example.com/api/authors/333/entries/999",
+  "title": "My first entry",
+  "description": "A short summary",
+  "contentType": "text/plain",
+  "content": "Hello from node B",
+  "author": {
+    "type": "author",
+    "id": "http://node-b.example.com/api/authors/333",
+    "host": "http://node-b.example.com/api/",
+    "displayName": "Steph",
+    "github": "",
+    "profileImage": "",
+    "web": "http://node-b.example.com/authors/333"
+  },
+  "published": "2026-11-16T10:00:00+00:00",
+  "visibility": "PUBLIC"
+}
+```
+
+**Response:** `200 OK` with an empty body. The entry now appears in Lara's stream.
+
+**Example 2 — Node B sends an edit**
+
+Node B sends the same entry again with the same `id` and the new `title` and `content`.
+
+**Response:** `200 OK`. This node's copy is overwritten, so the stream shows the latest version.
+
+**Example 3 — Node B sends a delete**
+
+Request: `POST /api/authors/222/inbox`
+
+```json
+{
+  "type": "entry",
+  "id": "http://node-b.example.com/api/authors/333/entries/999",
+  "title": "",
+  "description": "",
+  "contentType": "text/plain",
+  "content": "",
+  "author": {"type": "author", "id": "http://node-b.example.com/api/authors/333"},
+  "visibility": "DELETED"
+}
+```
+
+**Response:** `200 OK`. The copy is marked deleted and hidden from the stream; the row stays in the database. A deleted entry can't be brought back by a later update. Deleting an entry this node never had is also `200`.
+
+**Example 4 — Node B sends a follow request**
+
+Steph wants to follow Lara.
+
+Request: `POST /api/authors/222/inbox`
+
+```json
+{
+  "type": "follow",
+  "summary": "Steph wants to follow Lara",
+  "actor": {
+    "type": "author",
+    "id": "http://node-b.example.com/api/authors/333",
+    "host": "http://node-b.example.com/api/",
+    "displayName": "Steph",
+    "github": "",
+    "profileImage": "",
+    "web": "http://node-b.example.com/authors/333"
+  },
+  "object": {
+    "type": "author",
+    "id": "http://localhost:8000/api/authors/222",
+    "host": "http://localhost:8000/api/",
+    "displayName": "Lara",
+    "github": "",
+    "profileImage": "",
+    "web": "http://localhost:8000/authors/222"
+  }
+}
+```
+
+**Response:** `200 OK`. Lara sees the request under Follow requests and approves or denies it like a local one. Sending the same request again is safe and changes nothing.
+
+**Example 5 — Wrong credentials**
+
+Request: `POST /api/authors/222/inbox` with no `Authorization` header, a wrong password, or credentials of a node whose inbound access is disabled.
+
+**Response:** `401 Unauthorized`
+
+**Example 6 — Node B sends an entry written by someone else's author**
+
+Node B sends an entry whose `author.id` is `http://node-c.example.com/api/authors/444`.
+
+**Response:** `400 Bad Request`
+
+```json
+{
+  "detail": "A node can only send entries written by its own authors."
+}
+```
+
+**Response fields:**
+
+| Field | Type | Description |
+|---|---|---|
+| `detail` | string | Only on errors: why the request was refused. A successful request has no body |
+
+**Error responses:**
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Unknown `type`, a missing or invalid field, an entry or follow request whose author isn't from the sending node, an entry written by one of this node's own authors, or a follow request whose `object` isn't this inbox's author. `detail` says which |
+| `401 Unauthorized` | No credentials, a wrong username or password, or the node's inbound access is disabled |
+| `403 Forbidden` | The caller is a logged-in local author, not a node |
+| `404 Not Found` | No author on this node has that `AUTHOR_SERIAL` |
+| `405 Method Not Allowed` | A method other than POST was used |
+
+**Pagination:** Not paginated. Each request delivers one object.
+
+### User story examples
+
+Lara's serial is `222` on this node. Steph is `http://node-b.example.com/api/authors/333` on node B.
+
+| Story | API calls |
+|---|---|
+| Follow remote authors | Node B: `POST /api/authors/222/inbox` with a `follow` object -> `200`; Lara has a pending request from Steph |
+| Send entries to remote followers and friends | Node B: `POST /api/authors/222/inbox` with an `entry` object -> `200`; the entry is in Lara's stream |
+| Re-send edited entries | Node B: `POST /api/authors/222/inbox` with the same entry `id` and new content -> `200`; Lara sees the new version |
+| Re-send deleted entries | Node B: `POST /api/authors/222/inbox` with `visibility: "DELETED"` -> `200`; the entry is gone from Lara's stream |
+| Push images to other nodes | Node B: `POST /api/authors/222/inbox` with an entry whose `contentType` is `image/png;base64` -> `200`; the image loads from `/api/entries/{ENTRY_FQID}/image` on this node |
+| Prevent nodes without valid credentials | `POST /api/authors/222/inbox` with a wrong password -> `401`; nothing is saved |
+| Authenticate with HTTP Basic Auth | Same request with the right `Authorization: Basic ...` header -> `200` |
+| Disable a node's connection | Admin unticks **Inbound enabled** for node B; its next `POST /api/authors/222/inbox` -> `401` |
+
 # Comments and Likes API
 
 ## Endpoints
