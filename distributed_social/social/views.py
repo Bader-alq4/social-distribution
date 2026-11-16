@@ -171,6 +171,10 @@ def inbox(request, serial):
             entry_federation.store_remote_entry(data, node_host)
         elif kind == 'follow':
             entry_federation.store_follow_request(data, node_host, author_id)
+        elif kind == 'comment':
+            entry_federation.store_remote_comment(data, node_host)
+        elif kind == 'like':
+            entry_federation.store_remote_like(data, node_host)
         else:
             return Response({"detail": "Unsupported type."}, status=status.HTTP_400_BAD_REQUEST)
     except entry_federation.RemoteEntryError as error:
@@ -467,6 +471,8 @@ def create_comment(request, entry_id):
             {"detail": str(e)},
             status=status.HTTP_404_NOT_FOUND
         )
+    
+    entry_federation.deliver_comment(comment)
 
     serializer = CommentSerializer(comment)
 
@@ -490,6 +496,9 @@ def like_comment(request, comment_id):
             {"detail": str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
+
+    if created:
+        entry_federation.deliver_like(like)
 
     serializer = LikeSerializer(like)
 
@@ -541,7 +550,7 @@ def create_comment_page(request, id, entry_id):
 
         content = request.POST.get("comment")
 
-        # Create the comment using your existing helper
+        # Create the comment using existing helper
         try:
             comment = comments.create_comment(
                 request.user.id,
@@ -550,7 +559,10 @@ def create_comment_page(request, id, entry_id):
             )
         except ValueError as e:
             return HttpResponse(str(e), status=400)
-        # Then redirect back to the comment section
+
+        entry_federation.deliver_comment(comment)
+
+        # Redirect back to the comment section
         return redirect('comment_section_page', id=id, entry_id=entry_id)
 
     # Handle invalid requests or missing comment text
@@ -575,9 +587,12 @@ def like_comment_page(request, id, entry_id, comment_id):
     )
 
     try:
-        comments.like_comment(request.user.id, comment_id)
+        like, created = comments.like_comment(request.user.id, comment_id)
     except ValueError as e:
         return HttpResponse(str(e), status=400)
+
+    if created:
+        entry_federation.deliver_like(like)
 
     return redirect(
         'comment_section_page',
@@ -1123,6 +1138,9 @@ def like_entry_page(request, id, entry_id):
         return HttpResponse(str(e), status=404)
     except ValueError as e:
         return HttpResponse(str(e), status=400)
+
+    if created:
+        entry_federation.deliver_like(like)
 
     return redirect(
         'entry_detail_page',
