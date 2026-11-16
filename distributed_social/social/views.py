@@ -256,6 +256,7 @@ def api_updateentry(request, id, entry_id):
     entry = serializer.save(updated=timezone.now())
 
     # send the edited entry to remote nodes
+    # calls federation after an API edit or delete
     sync_edited_entry(entry)
 
     # return the updated entry
@@ -993,6 +994,7 @@ def editentry(request, id, entry_id):
             entry = serializer.save(updated=timezone.now())
 
             # send the edited entry to remote nodes
+            # calls federation after a browser edit
             sync_edited_entry(entry)
 
             return redirect('authorprofile', id=id)
@@ -1035,6 +1037,7 @@ def deleteentry(request, id, entry_id):
         entry.save()
 
         # notify remote nodes that the entry was deleted
+        # triggers federation after a browser delete
         sync_edited_entry(entry)
         
         return redirect('authorprofile', id=id)

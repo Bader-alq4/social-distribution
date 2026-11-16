@@ -40,7 +40,7 @@ _LOCAL_IMAGE_URL = re.compile(
     r'api/authors/([^/\s)"\'<>]+)/entries/([^/\s)"\'<>]+)/image'
 )
 
-
+# finds previously sent inboxes for an entry so edits and deletes reach the same inboxes
 def get_previous_inboxes(entry):
     """gets the inboxes this entry was sent to before"""
 
@@ -223,6 +223,7 @@ def deliver_entry(entry):
     return _deliver(entry, remote_audience(entry), failed_hosts=set())
 
 
+# sends updated entries to everyone allowed to see them now, and sends a DELETED notice to inboxes that lost access
 def sync_edited_entry(entry):
     """
     Send an edited entry to everyone allowed to see it now, and send a DELETED

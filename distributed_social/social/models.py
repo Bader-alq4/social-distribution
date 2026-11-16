@@ -224,6 +224,7 @@ class Entry(models.Model):
 
         super().save(*args, **kwargs)
 
+# stores inboxes that successfully received an entry
 class EntryRecipient(models.Model):
     """track outisde inboxes that have received an entry."""
 

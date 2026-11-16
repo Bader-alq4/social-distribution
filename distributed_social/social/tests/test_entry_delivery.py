@@ -23,6 +23,7 @@ class EntryRecipientTests(TestCase):
         )
 
 
+    # previously notified inboxes can be retrieved
     def test_get_previous_inboxes(self):
         # save two inboxes that received this entry
         EntryRecipient.objects.create(entry=self.entry, inbox_url="https://node-b.example.com/inbox")
