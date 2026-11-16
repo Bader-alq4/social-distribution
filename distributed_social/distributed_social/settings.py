@@ -166,3 +166,10 @@ NODE_HOST = os.environ.get('NODE_HOST', 'http://localhost:8000').rstrip('/') + '
 
 # A separate persistent Fernet key; never fall back to SECRET_KEY or a random key.
 NODE_CREDENTIAL_KEY = os.environ.get('NODE_CREDENTIAL_KEY', '')
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'social.authentication.NodeBasicAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+}
