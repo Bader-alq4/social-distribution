@@ -1,10 +1,10 @@
 # Remote-node configuration (Phase 2, Step 2)
 
 Remote nodes are stored in `social_remotenode` and managed through Django admin's
-**Remote nodes** section. This step adds configuration and credential storage.
-Authentication enforcement, connection tests, management REST endpoints, and
-network delivery are implemented in later steps; the enabled flags currently
-record the administrator's intended connection state.
+**Remote nodes** section. Enabled inbound credentials authenticate peer inbox
+requests; outbound credentials authenticate author lookup, delivery, and remote
+follow removal. Configure both directions on both nodes for reciprocal federation.
+Management is through Django admin.
 
 ## Deployment setup
 
@@ -67,8 +67,8 @@ NULL so multiple outbound-only peers can be configured. Usernames cannot contain
 colons or control characters, which would make Basic Auth credentials ambiguous.
 
 Each direction has its own enabled flag. Disabling retains the credentials and
-timestamps; deletion removes the node configuration. Network effects of those
-actions depend on the authentication and delivery services in later steps.
+timestamps; deletion removes the node configuration. These changes immediately affect
+node authentication and outgoing network requests.
 
 ## Validation
 
@@ -77,3 +77,46 @@ prefixes, credential encryption/hashing, missing and incorrect encryption keys,
 credential requirements, admin CRUD and password replacement, secret redaction,
 and unauthorized management attempts. Migrations and tests use relational scalar
 columns; no array or JSON collection fields were introduced.
+
+## Minimal federation operation
+
+Apply the latest migrations, set `NODE_HOST` to each server's stable public root
+URL (including any deployment prefix), and configure reciprocal peers through
+admin. `NODE_HOST` determines permanent object IDs; changing it does not migrate
+existing accounts. Set `DJANGO_ALLOWED_HOSTS`, disable debug in production, use
+HTTPS for Basic credentials, and retain a stable `NODE_CREDENTIAL_KEY`.
+
+Users can follow a remote author's full API ID from their profile and approve
+incoming requests on the Follow requests page. Outgoing remote follows retain the
+existing optimistic local acceptance behavior; receiving nodes still require
+approval before delivering entries. Approval backfills entries, and relationship
+removal reconciles entry audiences. Remote entries open locally with working
+comment, entry-like, and comment-like forms. Interactions go to the entry owner's
+inbox; the owner redistributes its bounded comment/like previews. These previews
+are merged without deleting previously received activities.
+
+Delivery remains synchronous. To recover missed deliveries, run this command
+periodically (for example, once per minute through cron or a platform scheduler):
+
+```sh
+venv/bin/python distributed_social/manage.py sync_federation
+```
+
+It resends current local entries, their images and deletion/revocation notices,
+and locally authored interactions on remote entries. It also retries persisted
+follow-removal notifications. Disabled or unconfigured peers are not contacted.
+This intentionally reuses current state instead of adding a task queue; it is
+suitable for small deployments and replays all local entries each pass. Run one
+scheduler instance per deployment. Commands do not fetch a global remote feed or
+refresh every remote profile.
+
+Entries carry an optional `updated` timestamp. Revocation notices use the existing
+DELETED envelope plus `revoked: true`; receiving copies track access per local
+inbox and can be granted again. An ordinary DELETED notice is a permanent
+tombstone. Peers that do not recognize `revoked` may treat it as permanent deletion;
+confirm this extension and node-authenticated relationship DELETE support with
+partner implementations. Entry ordering only applies when peers provide updated
+timestamps; the command provides convergence for missed deliveries, not a complete
+ordered event log. A peer offline for more than an entire bounded activity preview
+can miss older interactions; full remote collection backfill is outside this
+minimal implementation.

@@ -10,18 +10,22 @@ Who an entry goes to follows the project's Concepts page:
 import base64
 import binascii
 import re
+from urllib.parse import quote, urlsplit
 
 import requests
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
+from django.db import transaction
+from rest_framework import serializers
 
-from .models import (Author, Entry, Comment, Like, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX)
+from .models import (Author, Entry, Comment, Like, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX, EntryInbox)
 from .serializers import EntrySerializer, CommentSerializer, LikeSerializer
+from .serializers import AuthorSerializer, EntrySerializer
 from .utils import rebuild_fqid
 from .visibility import is_local, remote_audience
 
 from . import follows
+
 
 # (connect, read) seconds to wait for a remote node before giving up so a slow or dead node can't hang the author's request
 SEND_TIMEOUT = (3, 5)
@@ -40,7 +44,7 @@ _LOCAL_IMAGE_URL = re.compile(
     r'api/authors/([^/\s)"\'<>]+)/entries/([^/\s)"\'<>]+)/image'
 )
 
-
+# finds previously sent inboxes for an entry so edits and deletes reach the same inboxes
 def get_previous_inboxes(entry):
     """gets the inboxes this entry was sent to before"""
 
@@ -80,7 +84,9 @@ def inbox_for(author_fqid):
 
 def entry_payload(entry):
     """The JSON POSTed to an inbox"""
-    return EntrySerializer(entry).data
+    author = Author.objects.filter(id=entry.author).first()
+    return dict(EntrySerializer(entry, context={'requester': author}).data,
+                updated=entry.updated.isoformat())
 
 
 def deleted_payload(entry):
@@ -91,6 +97,10 @@ def deleted_payload(entry):
     """
     data = dict(entry_payload(entry))
     data.update(title="", description="", content="", visibility=VisibilityType.DELETED)
+    data.pop('comments', None)
+    data.pop('likes', None)
+    if entry.visibility != VisibilityType.DELETED:
+        data['revoked'] = True
     return data
 
 
@@ -139,6 +149,7 @@ def post_to_inbox(inbox_url, payload, failed_hosts=None):
             json=payload,
             auth=(node.outbound_username, password),  
             timeout=SEND_TIMEOUT,
+            allow_redirects=False,
         )
     except requests.RequestException:
         # connection refused, timeout, bad DNS,
@@ -176,6 +187,10 @@ def fetch_remote_author(author_id):
     node = node_for(author_id)
     if node is None:
         return None
+    try:
+        author_id = validate_author({'id': author_id}, node.api_base_url)
+    except RemoteEntryError:
+        return None
     
     try:
         password = node.get_outbound_password()
@@ -184,15 +199,62 @@ def fetch_remote_author(author_id):
             auth=(node.outbound_username, password),
             headers={"Accept": "application/json"},
             timeout=SEND_TIMEOUT,
+            allow_redirects=False,
         )
+        if response.status_code in (301, 308):
+            # Django's canonical author route has a trailing slash. Retry that
+            # exact endpoint without following arbitrary remote redirects.
+            response = requests.get(
+                author_id + '/', auth=(node.outbound_username, password),
+                headers={'Accept': 'application/json'}, timeout=SEND_TIMEOUT,
+                allow_redirects=False,
+            )
         data = response.json()
     except (ImproperlyConfigured, requests.RequestException, ValueError):
         return None
     
     # it must be a real author object
-    if response.status_code != 200 or not isinstance(data, dict) or not data.get("id"):
+    if response.status_code != 200:
+        return None
+    try:
+        if validate_author(data, node.api_base_url) != author_id.rstrip('/'):
+            return None
+    except RemoteEntryError:
         return None
     return data
+
+def delete_remote_relationship(remote_author, collection, local_author):
+    """Remove our side of a relationship through the peer's existing REST API."""
+    node = node_for(remote_author)
+    if node is None:
+        return False
+    try:
+        response = requests.delete(
+            remote_author.rstrip('/') + '/' + collection + '/' + quote(local_author, safe='') + '/',
+            auth=(node.outbound_username, node.get_outbound_password()),
+            timeout=SEND_TIMEOUT, allow_redirects=False,
+        )
+        return 200 <= response.status_code < 300 or response.status_code == 404
+    except (ImproperlyConfigured, requests.RequestException):
+        return False
+
+
+def notify_relationship_removal(remote_author, collection, local_author):
+    """Persist removal intent so an offline peer cannot prevent a local removal."""
+    from .models import PendingFollowRemoval
+    try:
+        validate_author({'id': remote_author})
+    except RemoteEntryError:
+        return False
+    if not is_local(local_author) or is_local(remote_author):
+        return False
+    pending, _ = PendingFollowRemoval.objects.get_or_create(
+        remote_author=remote_author, collection=collection, local_author=local_author)
+    if delete_remote_relationship(remote_author, collection, local_author):
+        pending.delete()
+        return True
+    return False
+
 
 def _deliver(entry, author_ids, failed_hosts):
     """Send entry to each author's inbox, then push the local images it uses. Returns successful sends."""
@@ -256,6 +318,7 @@ def deliver_like(like):
     return post_to_inbox(inbox_for(entry.author), payload)
 
 
+# sends updated entries to everyone allowed to see them now, and sends a DELETED notice to inboxes that lost access
 def sync_edited_entry(entry):
     """
     Send an edited entry to everyone allowed to see it now, and send a DELETED
@@ -315,9 +378,58 @@ class RemoteEntryError(ValueError):
     """An entry pushed by another node was rejected; the message says why"""
 
 
+def validate_url(value):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise RemoteEntryError('Expected a URL identifier.')
+    try:
+        parts = urlsplit(value)
+        parts.port
+    except ValueError:
+        raise RemoteEntryError('Invalid URL identifier.') from None
+    if (parts.scheme not in ('http', 'https') or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or '\\' in value
+            or any(c.isspace() or ord(c) < 32 for c in value)
+            or any(p in ('.', '..') for p in parts.path.split('/'))):
+        raise RemoteEntryError('Invalid URL identifier.')
+    return value.rstrip('/')
+
+
+def validate_author(author, node_host=None):
+    if not isinstance(author, dict):
+        raise RemoteEntryError('Expected an author object.')
+    author_id = validate_url(author.get('id'))
+    prefix = re.escape(node_host.rstrip('/') + '/') if node_host else r'https?://.+/api/'
+    if not re.fullmatch(prefix + r'authors/[^/]+', author_id):
+        raise RemoteEntryError('The author must belong to the sending node.')
+    serializer = AuthorSerializer(data=author, partial=True)
+    if not serializer.is_valid():
+        raise RemoteEntryError('Invalid author profile.')
+    return author_id
+
+
+def validate_resource(value, author_id, collection):
+    value = validate_url(value)
+    if not re.fullmatch(re.escape(author_id + '/' + collection + '/') + r'[^/]+', value):
+        raise RemoteEntryError('The activity ID must belong to its author.')
+    return value
+
+
+def activity_time(value, default=None):
+    if value is None:
+        return default
+    try:
+        return serializers.DateTimeField().run_validation(value)
+    except serializers.ValidationError:
+        raise RemoteEntryError('Expected an ISO 8601 timestamp.') from None
+
+
 def import_author(author):
     """Create or refresh the local copy of a remote author's public profile"""
 
+    author_id = validate_author(author)
+    if is_local(author_id):
+        raise RemoteEntryError('Remote profiles cannot overwrite local authors.')
     # spec author fields mapped to our Author model fields
     profile = {
         "display_name": author.get("displayName") or author["id"],
@@ -337,7 +449,8 @@ def import_author(author):
         existing.save(update_fields=list(profile))
 
 
-def store_remote_entry(data, node_host):
+@transaction.atomic
+def store_remote_entry(data, node_host, recipient=None):
     """
     Save an entry another node pushed to us: new, edited, or deleted.
     Returns the saved Entry (None for a delete of an entry we never had).
@@ -352,9 +465,9 @@ def store_remote_entry(data, node_host):
     try:
         if data.get("type") != "entry":
             raise RemoteEntryError("Only objects with type 'entry' can be stored as entries.")
-        entry_id = data["id"].rstrip('/')
         author = data["author"]
-        author_id = author["id"].rstrip('/')
+        author_id = validate_author(author, node_host)
+        entry_id = validate_resource(data['id'], author_id, 'entries')
         visibility = data["visibility"]
     except (KeyError, TypeError, AttributeError):
         raise RemoteEntryError("An entry needs an id, an author with an id, and a visibility.")
@@ -376,10 +489,27 @@ def store_remote_entry(data, node_host):
 
     # our copy of the entry, if we already have one
     existing = Entry.objects.filter(id=entry_id).first()
+    updated = activity_time(data.get('updated'))
+
+    if not isinstance(data.get('revoked', False), bool):
+        raise RemoteEntryError('revoked must be a boolean.')
+    if data.get('revoked') and visibility != VisibilityType.DELETED:
+        raise RemoteEntryError('Only a DELETED notice can revoke access.')
+    if data.get('revoked') and recipient:
+        # A revocation affects this inbox only, and must allow a later regrant.
+        if existing is None:
+            existing = Entry.objects.create(id=entry_id, author=author_id,
+                title='', content='', contentType=ContentType.PLAIN, visibility=VisibilityType.UNLISTED,
+                updated=updated or timezone.now())
+        EntryInbox.objects.update_or_create(entry=existing, author=recipient, defaults={'revoked': True})
+        return existing
 
     # a delete only hides the entry; the row stays in the database for the admin
     if visibility == VisibilityType.DELETED:
-        if existing is not None:
+        if existing is None:
+            existing = Entry.objects.create(id=entry_id, author=author_id, title='',
+                content='', contentType=ContentType.PLAIN, visibility=VisibilityType.DELETED)
+        else:
             existing.visibility = VisibilityType.DELETED
             existing.updated = timezone.now()
             existing.save(update_fields=["visibility", "updated"])
@@ -391,6 +521,9 @@ def store_remote_entry(data, node_host):
 
     content_type = data.get("contentType")
     content = data.get("content") or ""
+
+    if any(not isinstance(data.get(field, ''), str) for field in ('title', 'description', 'content', 'contentType')):
+        raise RemoteEntryError('Entry text fields must be strings.')
 
     if content_type not in ContentType.values:
         raise RemoteEntryError("Unknown contentType.")
@@ -405,6 +538,9 @@ def store_remote_entry(data, node_host):
     # save the author so their name shows next to the entry
     import_author(author)
 
+    if existing is not None and updated is not None and updated < existing.updated:
+        return existing
+
     # create the entry, or overwrite our copy if it's an edit
     entry, _ = Entry.objects.update_or_create(
         id=entry_id,
@@ -416,12 +552,17 @@ def store_remote_entry(data, node_host):
             "content": content,
             "visibility": visibility,
             # original publish time, or now if it's missing
-            "published": parse_datetime(str(data.get("published") or "")) or timezone.now(),
-            "updated": timezone.now(),
+            "published": activity_time(data.get('published'), timezone.now()),
+            "updated": updated or timezone.now(),
         },
     )
+    if recipient:
+        EntryInbox.objects.update_or_create(entry=entry, author=recipient, defaults={'revoked': False})
+    from .activity_federation import import_previews
+    import_previews(data, node_host, entry)
     return entry
 
+@transaction.atomic
 def store_follow_request(data, node_host, author_id):
     """
     Saves a follow request another node pushed to author_id's inbox, as a pending follow
@@ -432,7 +573,7 @@ def store_follow_request(data, node_host, author_id):
     """
     try:
         actor = data['actor']
-        actor_id = actor["id"].rstrip('/')
+        actor_id = validate_author(actor, node_host)
         object_id = data["object"]["id"].rstrip('/')
     except (KeyError, TypeError, AttributeError):
         raise RemoteEntryError("A follow request needs an actor and an object, each with an id")
@@ -443,6 +584,11 @@ def store_follow_request(data, node_host, author_id):
         raise RemoteEntryError("A node can only send follow request from its own authors.")
     
     import_author(actor)
+    
+    from .models import PendingFollowRemoval
+    PendingFollowRemoval.objects.filter(remote_author=actor_id, local_author=author_id,
+                                       collection='following').delete()
+    
     return follows.request_follow(actor_id, author_id)
 
 
@@ -581,3 +727,4 @@ def store_remote_like(data, node_host):
     )
 
     return like, created
+ 

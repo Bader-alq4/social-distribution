@@ -29,17 +29,31 @@ def request_follow(follower_id, target_id, accepted=False):
 def accept_follower(author_id, follower_id):
     """Approve a follow request. Returns False if none"""
     updated = Following.objects.filter(follower=follower_id, following=author_id).update(accepted=True)
+    if updated:
+        sync_relationship_entries(author_id, follower_id)
     return updated > 0
 
 def remove_follower(author_id, follower_id):
     """Deny a request or remove a follower. Returns False if none"""
     deleted = Following.objects.filter(follower=follower_id, following=author_id).delete()[0] # .delete() returns something like (1, {...:...})
+    if deleted:
+        sync_relationship_entries(author_id, follower_id)
     return deleted > 0
 
 def unfollow(follower_id, target_id):
     """Stop following, or cancel a pending request"""
     unfollowed = Following.objects.filter(follower=follower_id, following=target_id).delete()[0]
+    if unfollowed:
+        sync_relationship_entries(follower_id, target_id)
     return unfollowed > 0
+
+
+def sync_relationship_entries(*author_ids):
+    from .models import Entry
+    from .visibility import is_local
+    from .entry_federation import sync_edited_entry
+    for entry in Entry.objects.filter(author__in=[a for a in author_ids if is_local(a)]):
+        sync_edited_entry(entry)
 
 def pending_request(author_id):
     """Follow requests waiting for author_id to approve them"""

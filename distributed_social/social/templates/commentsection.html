@@ -17,7 +17,7 @@
 
 <div>
     <h2>Add a Comment</h2>
-    <form method="post" action="{% url 'create_comment_page' id=entry.author_serial entry_id=entry.entry_serial %}">
+    <form method="post" action="{% url 'create_comment_fqid' entry_fqid=entry.id %}">
         {% csrf_token %}
         <textarea name="comment" rows="4" cols="50" required></textarea><br>
         <input type="submit" value="Submit">
@@ -33,7 +33,7 @@
             <p>{{ comment.comment }}</p>
             <p>{{ comment.published }}</p>
             <p>Likes: {{ comment.likes_count }}</p>
-            <form method="post" action="{% url 'like_comment_page' id=entry.author_serial entry_id=entry.entry_serial comment_id=comment.id %}">
+            <form method="post" action="{% url 'like_comment_fqid' entry_fqid=entry.id comment_id=comment.id %}">
                 {% csrf_token %}
                 <input type="submit" value="Like">
             </form>
@@ -43,5 +43,5 @@
     {% endfor %}
 </div>
 
-<a href="{% url 'entry_detail_page' id=entry.author_serial entry_id=entry.entry_serial %}"> Back </a>
+<a href="{% url 'entry_detail_page_fqid' entry_fqid=entry.id %}"> Back </a>
 {% endblock %}

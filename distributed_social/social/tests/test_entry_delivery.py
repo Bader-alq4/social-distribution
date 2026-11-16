@@ -23,6 +23,7 @@ class EntryRecipientTests(TestCase):
         )
 
 
+    # previously notified inboxes can be retrieved
     def test_get_previous_inboxes(self):
         # save two inboxes that received this entry
         EntryRecipient.objects.create(entry=self.entry, inbox_url="https://node-b.example.com/inbox")
@@ -41,6 +42,7 @@ class EntryRecipientTests(TestCase):
         )
 
 
+    # checks that an edited entry is resent to all previously notified inboxes
     def test_resend_edited_entry(self):
         # save two inboxes that previously received the entry
         EntryRecipient.objects.create(entry=self.entry, inbox_url="https://node-b.example.com/inbox")
@@ -63,6 +65,7 @@ class EntryRecipientTests(TestCase):
             ]
         )
 
+    # checks that a deleted entry is resent to all previously notified inboxes
     def test_resend_deleted_entry(self):
         # save two inboxes that received the entry before
         EntryRecipient.objects.create(entry=self.entry, inbox_url="https://node-b.example.com/inbox")
@@ -117,6 +120,7 @@ class EntryFederationAPITests(TestCase):
 
         self.url = f"/api/authors/{author_serial}/entries/{entry_serial}"
 
+    # checks that an API PUT saves the changes and triggers federation once
     @patch("social.views.sync_edited_entry")
     def test_edit_triggers_federation(self, fake_sync):
         # edit the entry through the api
@@ -142,6 +146,7 @@ class EntryFederationAPITests(TestCase):
         self.assertEqual(entry.content, "Updated content")
 
 
+    # checks that an API DELETE marks the entry DELETED and triggers federation once
     @patch("social.views.sync_edited_entry")
     def test_delete_triggers_federation(self, fake_sync):
         # delete the entry through the api

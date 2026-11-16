@@ -197,6 +197,16 @@ class Following(models.Model):
             models.Index(fields=['follower', 'accepted'], name='follow_source_accepted_idx'),
         ]
 
+class PendingFollowRemoval(models.Model):
+    remote_author = models.URLField(max_length=MAX_URL_LEN)
+    local_author = models.URLField(max_length=MAX_URL_LEN)
+    collection = models.CharField(max_length=9, choices=[('followers', 'followers'), ('following', 'following')])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['remote_author', 'local_author', 'collection'],
+                                               name='unique_pending_follow_removal')]
+
+
 class Entry(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
     id = models.URLField(primary_key=True, max_length=MAX_URL_LEN, editable=False)
@@ -224,6 +234,7 @@ class Entry(models.Model):
 
         super().save(*args, **kwargs)
 
+# stores inboxes that successfully received an entry
 class EntryRecipient(models.Model):
     """track outisde inboxes that have received an entry."""
 
@@ -248,6 +259,17 @@ class EntryRecipient(models.Model):
                 name="unique_entry_delivery"
             )
         ]
+
+class EntryInbox(models.Model):
+    """Access granted to a local inbox for a cached remote entry."""
+
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name='inboxes')
+    author = models.URLField(max_length=MAX_URL_LEN)
+    revoked = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['entry', 'author'], name='unique_entry_inbox')]
+
 
 class Comment(models.Model):
     author = models.URLField(max_length=MAX_URL_LEN)
