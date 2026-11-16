@@ -151,6 +151,32 @@ def api_authors(request):
         "authors": AuthorSerializer(page_authors, many=True).data,
     })
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def inbox(request, serial):
+    if not getattr(request.user, 'is_node', False):
+        return Response({"detail": "Only nodes can post to the inbox."}, status=status.HTTP_403_FORBIDDEN)
+
+    # the author must live on this node
+    author_id = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + serial
+    get_object_or_404(Author, id=author_id)
+
+    data = request.data if isinstance(request.data, dict) else {}
+    node_host = request.auth.api_base_url  # the node that sent this
+    kind = str(data.get('type', '')).lower()
+
+    try:
+        if kind == 'entry':
+            entry_federation.store_remote_entry(data, node_host)
+        elif kind == 'follow':
+            entry_federation.store_follow_request(data, node_host, author_id)
+        else:
+            return Response({"detail": "Unsupported type."}, status=status.HTTP_400_BAD_REQUEST)
+    except entry_federation.RemoteEntryError as error:
+        return Response({"detail": str(error)}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response(status=status.HTTP_200_OK)
+
 def api_returnentries(request, id):
     author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
 
