@@ -14,11 +14,17 @@ def follow_state(follower_id, target_id):
         return None
     return "following" if row.accepted else "requested"
 
-def request_follow(follower_id, target_id):
-    """Create a pending follow request. Returns (row, created)"""
+def request_follow(follower_id, target_id, accepted=False):
+    """
+    Create a pending follow request. Returns (row, created)
+    accepted=True for remote targets: the spec says the sending node can treat the author as followed without waiting for an answer.
+    """
     if follower_id == target_id:
         raise ValueError("Authors can't follow themselves")
-    return Following.objects.get_or_create(follower=follower_id, following=target_id)
+    return Following.objects.get_or_create(
+        follower=follower_id, following=target_id,
+        defaults={"accepted": accepted},
+    )
 
 def accept_follower(author_id, follower_id):
     """Approve a follow request. Returns False if none"""

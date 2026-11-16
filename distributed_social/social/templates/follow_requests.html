@@ -9,16 +9,22 @@
     <ul>
         {% for requester in requesters %}
         <li>
-            <a href="{% url 'authorprofile' id=requester.serial %}">{{ requester.display_name}}</a>
+            {% if requester.serial %}
+            <a href="{% url 'authorprofile' id=requester.serial %}">{{ requester.name }}</a>
+            {% else %}
+            {{ requester.name }} (remote)
+            {% endif %}
             wants to follow you.
 
-            <form method="post" action="{% url 'approve_follower' id=requester.serial %}">
+            <form method="post" action="{% url 'approve_follower' %}">
                 {% csrf_token %}
+                <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Approve</button>
             </form>
 
-            <form method="post" action="{% url 'deny_follower' id=requester.serial %}">
+            <form method="post" action="{% url 'deny_follower' %}">
                 {% csrf_token %}
+                <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Deny</button>
             </form>
         </li>

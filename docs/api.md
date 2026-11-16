@@ -336,6 +336,8 @@ Request: `PUT /api/authors/abc123/entries/post456`
 
 The entry keeps its original ID and publication date. Its content is updated rather than creating another entry.
 
+**Federation:** After an entry is successfully edited, the node sends the updated entry to the appropriate remote inboxes using `sync_edited_entry()`, so remote nodes can update their copies.
+
 **Example 2 — Attempt to edit another author's entry**
 
 Jack sends a PUT request to an entry owned by Justin.
@@ -379,6 +381,8 @@ Request: `DELETE /api/authors/abc123/entries/post456`
 
 The entry is soft-deleted by changing its `visibility` to `DELETED`. The entry remains in the database but is no longer accessible to regular users.
 
+**Federation:** After an entry is deleted, the node sends a deletion notification to previously notified remote inboxes using `sync_edited_entry()`, so remote nodes can hide their copies.
+
 The response has no JSON body.
 
 **Example 2 — Attempt to delete another author's entry**
@@ -416,6 +420,46 @@ Response: `404 Not Found`
 ```
 
 **Pagination:** Not applicable because DELETE operates on one entry at a time.
+
+### Entry Federation — Edits and Deletions
+
+When an author edits or deletes an entry, the node sends the change to remote inboxes so other nodes can update their copies.
+
+**Edited entries**
+
+After a successful PUT request, the node calls `sync_edited_entry()` to send the updated entry to the appropriate remote inboxes.
+
+The entry keeps its original ID and publication date. The updated entry is sent as JSON using `EntrySerializer`.
+
+**Deleted entries**
+
+After a successful DELETE request, the entry's visibility is changed to `DELETED`.
+
+The node sends a deletion notification to previously notified remote inboxes. The notification uses the same entry structure, but with these fields changed:
+
+```json
+{
+  "title": "",
+  "description": "",
+  "content": "",
+  "visibility": "DELETED"
+}
+```
+
+This tells the receiving node to hide the entry without exposing its previous content.
+
+**Sending to remote inboxes**
+
+- **Method:** `POST`
+- **Endpoint:** `{REMOTE_AUTHOR_FQID}/inbox`
+- **Authentication:** HTTP Basic Auth with the remote node's configured credentials
+- **Request body:** JSON entry object
+- **Success:** Any `2xx` response is treated as accepted
+
+The node records successful deliveries in `EntryRecipient` so that future edits and deletions can be sent to the same inboxes.
+
+If the remote node cannot be reached or rejects the request, the sending function returns `False` instead of failing the author's edit or delete request.
+
 
 # Authors API
 

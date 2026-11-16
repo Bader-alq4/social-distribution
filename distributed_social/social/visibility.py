@@ -1,4 +1,4 @@
-from social.models import VisibilityType
+from social.models import VisibilityType, HOST_PREFIX
 from django.db.models import Q
 from . import follows
 
@@ -22,13 +22,13 @@ def is_follower(requester, author):
 # Check if requester can view entry
 def can_view_entry(requester, entry, is_admin):
 
-    # Admins can view all entries
-    if is_admin:
-        return True
-
     # Cannot view deleted entries
     if entry.visibility == VisibilityType.DELETED:
         return False
+
+    # Admins can view all entries
+    if is_admin:
+        return True
 
     # Authors can view their own entries
     requester_id = requester.pk if requester is not None else None
@@ -58,13 +58,13 @@ def can_view_entry(requester, entry, is_admin):
 # Filter queryset to only include entries visible to requester
 def visible_to(queryset, requester, is_admin):
 
-    # Admins can view all entries
+    # hide deleted entries from everyone
+    queryset = queryset.exclude(visibility=VisibilityType.DELETED)
+
+    # admins can see all non-deleted entries
     if is_admin:
         return queryset
-
-    # Cannot view deleted entries
-    queryset = queryset.exclude(visibility = VisibilityType.DELETED)   
-
+        
     # Non authenticated users can only see public entries
     if requester == None:
         return queryset.filter(visibility = VisibilityType.PUBLIC)
@@ -84,3 +84,27 @@ def visible_to(queryset, requester, is_admin):
         | Q(visibility = VisibilityType.UNLISTED, author__in = followed_ids)
         | Q(visibility = VisibilityType.FRIENDS, author__in = friend_ids)
     )
+
+# True if the author ID belongs to an author hosted on this node
+def is_local(author_id):
+    return author_id.startswith(HOST_PREFIX)
+
+# IDs of every author an entry should be delivered to (same rules as visible_to)
+def audience(entry):
+
+    # Public and unlisted entries go to all followers (friends are followers too)
+    if entry.visibility in (VisibilityType.PUBLIC, VisibilityType.UNLISTED):
+        return list(follows.followers(entry.author))
+
+    # Friends only entries go to mutual friends only
+    if entry.visibility == VisibilityType.FRIENDS:
+        return list(follows.friends(entry.author))
+
+    # Deleted entries are never delivered as new
+    return []
+
+# IDs of authors on other nodes who should receive a copy of entry
+def remote_audience(entry):
+
+    # Local authors already read the entry from this node's database
+    return [author_id for author_id in audience(entry) if not is_local(author_id)]
