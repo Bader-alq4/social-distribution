@@ -79,6 +79,7 @@ def authorprofile(request, id):
             context['followers'] = authors_for_display(list(follows.followers(author.id)))
             context['following'] = authors_for_display(list(follows.following(author.id)))
             context['friends'] = authors_for_display(list(follows.friends(author.id)))
+            context['following_ids'] = set(follows.following(author.id))
         else:
             # other authors see a Follow / Unfollow button
             context['follow_state'] = follows.follow_state(request.user.id, author.id)

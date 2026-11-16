@@ -66,6 +66,13 @@
             <a href="{% url 'authorprofile' id=follower.serial %}">{{ follower.name }}</a>
             {% else %}
             {{ follower.name }} (remote)
+            {% if follower.id not in following_ids %}
+            <form method="post" action="{% url 'follow_by_id' %}">
+                {% csrf_token %}
+                <input type="hidden" name="author_id" value="{{ follower.id }}">
+                <button type="submit">Follow back</button> 
+            </form>
+            {% endif %}
             {% endif %}
         </li>
         {% empty %}

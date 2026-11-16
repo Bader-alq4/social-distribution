@@ -59,6 +59,14 @@ class FollowRemoteAuthorTests(TestCase):
         self.assertRedirects(response, f"/authors/{self.greg.serial}/")
         self.assertTrue(Following.objects.filter(follower=self.greg.id, following=REMOTE_ID).exists())
 
+    def test_follow_back_button(self):
+        Following.objects.create(follower=REMOTE_ID, following=self.greg.id, accepted=True)
+        profile = f"/authors/{self.greg.serial}/"
+        self.assertContains(self.client.get(profile), "Follow back")
+
+        # once Greg follows them back, the button is gone
+        Following.objects.create(follower=self.greg.id, following=REMOTE_ID, accepted=True)
+        self.assertNotContains(self.client.get(profile), "Follow back")
 
 @override_settings(NODE_CREDENTIAL_KEY=Fernet.generate_key().decode())
 class PostToInboxTests(TestCase):
