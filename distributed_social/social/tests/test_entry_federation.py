@@ -7,6 +7,7 @@ requests.post is mocked, so no real second node is needed.
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
+import base64
 import requests
 from cryptography.fernet import Fernet
 from django.test import TestCase, override_settings
@@ -433,3 +434,85 @@ class ReceivedEntryVisibilityTests(TestCase):
             with self.subTest(case=name):
                 with self.assertRaises(RemoteEntryError):
                     store_remote_entry(data, node_host)
+
+
+def basic(username, password):
+    """Authorization header value for HTTP Basic Auth"""
+    return "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
+
+
+@override_settings(NODE_CREDENTIAL_KEY=TEST_KEY)
+class InboxTests(TestCase):
+    """Node B POSTs entries to our author's inbox over HTTP, the way it would across two nodes"""
+
+    def setUp(self):
+        self.author = Author.objects.create_user(username="author", password="pass123", is_active=True)
+        self.url = f"/api/authors/{self.author.serial}/inbox"
+        # our author and the remote author are friends
+        Following.objects.create(follower=self.author.id, following=REMOTE_AUTHOR, accepted=True)
+        Following.objects.create(follower=REMOTE_AUTHOR, following=self.author.id, accepted=True)
+
+        # node B may send to us
+        node = RemoteNode(api_base_url=NODE_B, outbound_username="a-on-b", outbound_enabled=False,
+                          inbound_username="b-on-us", inbound_enabled=True)
+        node.set_inbound_password("secret")
+        node.save()
+
+        self.node_client = APIClient()
+        self.node_client.credentials(HTTP_AUTHORIZATION=basic("b-on-us", "secret"))
+
+    def send(self, data):
+        return self.node_client.post(self.url, data, format="json")
+
+    def stream_titles(self):
+        self.client.force_login(self.author)
+        return {e["title"] for e in self.client.get("/api/stream/").json()["entries"]}
+
+    
+    # a pushed friends-only entry is saved and shows in our author's stream
+    def test_pushed_entry_reaches_stream(self):
+        self.assertEqual(self.send(pushed(FRIENDS, "one")).status_code, 200)
+        self.assertIn(f"remote {FRIENDS}", self.stream_titles())
+
+    # an edit replaces our copy instead of adding a second one
+    def test_edit_through_inbox_updates_copy(self):
+        self.send(pushed(PUBLIC, "one"))
+        self.assertEqual(self.send(pushed(PUBLIC, "one", content="edited")).status_code, 200)
+        entries = Entry.objects.filter(author=REMOTE_AUTHOR)
+        self.assertEqual(entries.count(), 1)
+        self.assertEqual(entries.get().content, "edited")
+
+    # a delete notice (the shape our node sends) hides it from the stream but keeps the row
+    def test_delete_through_inbox_hides_entry(self):
+        self.send(pushed(PUBLIC, "one"))
+        notice = dict(pushed(PUBLIC, "one"), title="", content="", visibility=DELETED)
+        self.assertEqual(self.send(notice).status_code, 200)
+        self.assertEqual(Entry.objects.get(id=f"{REMOTE_AUTHOR}/entries/one").visibility, DELETED)
+        self.assertEqual(self.stream_titles(), set())
+
+    # missing or wrong credentials, or a local user's session, can't post to the inbox
+    def test_inbox_rejects_non_nodes(self):
+        self.assertEqual(APIClient().post(self.url, pushed(PUBLIC, "one"), format="json").status_code, 401)
+        wrong = APIClient()
+        wrong.credentials(HTTP_AUTHORIZATION=basic("b-on-us", "wrong"))
+        self.assertEqual(wrong.post(self.url, pushed(PUBLIC, "one"), format="json").status_code, 401)
+        self.client.force_login(self.author)
+        self.assertEqual(self.client.post(self.url, pushed(PUBLIC, "one"), content_type="application/json").status_code, 403)
+        self.assertFalse(Entry.objects.exists())
+
+    # node B can't push an entry written by an author on node C
+    def test_inbox_rejects_spoofed_entry(self):
+        data = dict(pushed(PUBLIC, "x"), id=NODE_C + "authors/c/entries/x", author={"id": NODE_C + "authors/c"})
+        self.assertEqual(self.send(data).status_code, 400)
+        self.assertFalse(Entry.objects.exists())
+
+    # a pushed entry in the stream links to a page that opens, and its author isn't a broken profile link
+    def test_stream_page_links_open_pushed_entry(self):
+        self.send(pushed(PUBLIC, "one"))
+        self.client.force_login(self.author)
+        html = self.client.get("/stream/").content.decode()
+        link = "/entries/" + quote(f"{REMOTE_AUTHOR}/entries/one", safe="") + "/"
+        self.assertIn(f'href="{link}"', html)
+        self.assertNotIn('href="/authors/remote/"', html)
+        self.assertContains(self.client.get(link), "remote PUBLIC")
+
