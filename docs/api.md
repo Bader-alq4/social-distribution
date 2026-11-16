@@ -1,7 +1,7 @@
 # Follows API
 
 Following authors, approving or denying follow requests, and seeing followers, following and friends.
-Code: `social/follows.py`, follow views in `social/views.py`. Tests: `social/tests/test_following.py`.
+Code: `social/follows.py`, follow views in `social/views.py`, remote follows in `social/entry_federation.py`, Tests: `social/tests/test_following.py`, `social/tests/test_remote_follows.py`.
 
 ## Conventions
 
@@ -10,7 +10,7 @@ Code: `social/follows.py`, follow views in `social/views.py`. Tests: `social/tes
 - You must be logged in (`403` otherwise) and can only use your own `AUTHOR_SERIAL` (`403` otherwise). The exception is `GET .../followers/{FOREIGN_AUTHOR_FQID}/`, which any logged-in caller may use.
 - A trailing `/` is required. Unlisted methods return `405`. An unknown `AUTHOR_SERIAL` returns `404`.
 - No endpoint is paginated: lists return everything.
-- A follow counts only once it's approved. Pending requests appear only in `follow_requests`.
+- A follow counts only once it's approved. Pending requests appear only in `follow_requests`. The exception is following a remote author: node will count it right away (spec requirement)
 
 ## Objects
 
@@ -75,10 +75,11 @@ Response `200`: `{"type": "following", "following": [list of author objects]}`
 - Example: Greg follows Lara -> `200` `{author object for Lara}`
 - Example: Greg's request is still pending -> `404`
 
-**PUT**: send a follow request; the other author must approve it. (To approve someone following *you*, use PUT on `followers`.) `201` with a follow request object if new; `200` if it already existed, so repeating is safe; `400` if you try to follow yourself; `404` `{"detail": "No such author."}` if the author doesn't exist.
+**PUT**: send a follow request; the other author must approve it. (To approve someone following *you*, use PUT on `followers`.) `201` with a follow request object if new; `200` if it already existed, so repeating is safe; `400` if you try to follow yourself; `404` `{"detail": "No such author."}` if the author doesn't exist. For a remote author, also `502` if their node can't be reached; nothing is saved so you can try again.
 
 - Example: `PUT /api/authors/111/following/http%3A%2F%2Flocalhost%3A8000%2Fapi%2Fauthors%2F222/` -> `201` `{follow request object}`
 - Example: Greg follows himself -> `400` `{"detail": "Authors can't follow themselves"}`
+- Example: Greg follows Steph on node B -> `201` `{"follow request object"}`, and the request is sent to Steph's inbox
 
 **DELETE**: unfollow, or cancel a pending request. If you were friends, you no longer are. `204`, or `404` if there was nothing to remove.
 
@@ -118,6 +119,36 @@ Response `200`: `{"type": "follow_requests", "follow_requests": [list of follow 
 - Example: `GET /api/authors/222/follow_requests/` -> `{"type": "follow_requests", "follow_requests": [{follow request object: Greg -> Lara}]}`
 - Example: no requests -> `{"type": "follow_requests", "follow_requests": []}`
 
+### `/follow/`
+
+**POST**: form endpoint used by the website, not JSON; use PUT on `following/{FOREIGN_AUTHOR_FQID}/` from code. Follows a remote author by their full id, sent as the form field `author_id`. Used by the "Follow a remote author" form and the "Follow back" button on your own profile page.
+
+Always redirects back to your profile. On success the author appears under Following; on failure the profile shows the error, e.g. "No such author." or "Could not reach the author's node.". Not logged in redirects to the login page.
+
+- Example: Greg submits `author_id=https://node-b.example.com/api/authors/333` -> `302` to `/authors/111/`, and Steph is listed under Following
+- Example: Greg clicks "Follow back" next to Steph in his Followers list -> same as above
+
+## Remote follows
+
+Following a remote author uses the same endpoints. The nodes send follow requests to each other's inboxes, using Basic Auth credentials from **Remote nodes** (see `docs/remote_nodes.md`).
+
+Example: Greg is on our node; Steph is on node B (`http://node-b.example.com/api/authors/333`).
+
+**Sending:** `PUT /api/authors/111/following/{steph}/`
+1. Our node fetches and saves Steph's author object from node B (`404` if it can't).
+2. The follow counts right away. The spec says "A's node can assume that A is following B, even before author B accepts or denies the request."
+3. Our node POSTs a follow request object to `http://node-b.example.com/api/authors/333/inbox`. If node B doesn't answer with a `2xx`, the follow is removed and Greg gets `502`.
+
+**Receiving:** node B POSTs a follow request object to `/api/authors/222/inbox/`
+Our node saves the requester's author object and a pending request. Lara approves or denies like a local one. 
+
+| Status | Meaning |
+|---|---|
+| `200` | Saved (repeating is safe) |
+| `400` | Missing IDs, `object` isn't this inbox's author, or `actor` isn't from the sending node |
+| `403` | Caller isn't a remote node |
+| `404` | Unknown `AUTHOR_SERIAL` |
+
 ## User story examples
 
 Greg's serial is `111`, Lara's is `222`. `{greg}` and `{lara}` stand for their percent-encoded ids.
@@ -131,6 +162,7 @@ Greg's serial is `111`, Lara's is `222`. `{greg}` and `{lara}` stand for their p
 | #38 Know followers and following | `GET /api/authors/222/followers/` and `GET /api/authors/111/following/` -> `200` lists |
 | #36 Friends | Both `GET /api/authors/111/following/{lara}/` and `GET /api/authors/222/following/{greg}/` return `200`. There's no friends endpoint; code uses `follows.are_friends(a, b)`, e.g. for friends-only entries |
 | #37 Unfriend | Greg unfollows Lara (#35). Then `GET /api/authors/111/following/{lara}/` -> `404`, so they're no longer friends, while `GET /api/authors/222/following/{greg}/` -> `200`, so Lara still follows Greg |
+| Follow a remote author | `PUT /api/authors/111/following/{steph}/` -> `201`; Greg follows Steph right away, and node B receives the request in Steph's inbox. Once they accept, node B sends her entries to Greg's inbox |
 
 
 # Entries API

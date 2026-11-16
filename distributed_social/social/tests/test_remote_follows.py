@@ -51,7 +51,22 @@ class FollowRemoteAuthorTests(TestCase):
     def test_unreachable_node(self, fetch, post):
         self.assertEqual(self.client.put(self.url).status_code, 502)
         self.assertFalse(Following.objects.exists())
+    
+    @patch("social.entry_federation.post_to_inbox", return_value=True)
+    @patch("social.entry_federation.fetch_remote_author", return_value=REMOTE_AUTHOR)
+    def test_follow_form(self, fetch, post):
+        response = self.client.post("/follow/", {"author_id": REMOTE_ID})
+        self.assertRedirects(response, f"/authors/{self.greg.serial}/")
+        self.assertTrue(Following.objects.filter(follower=self.greg.id, following=REMOTE_ID).exists())
 
+    def test_follow_back_button(self):
+        Following.objects.create(follower=REMOTE_ID, following=self.greg.id, accepted=True)
+        profile = f"/authors/{self.greg.serial}/"
+        self.assertContains(self.client.get(profile), "Follow back")
+
+        # once Greg follows them back, the button is gone
+        Following.objects.create(follower=self.greg.id, following=REMOTE_ID, accepted=True)
+        self.assertNotContains(self.client.get(profile), "Follow back")
 
 @override_settings(NODE_CREDENTIAL_KEY=Fernet.generate_key().decode())
 class PostToInboxTests(TestCase):
