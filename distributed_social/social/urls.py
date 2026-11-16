@@ -13,6 +13,7 @@ urlpatterns = [
     path('api/authors/<str:id>/', views.api_authorprofile, name='api_authorprofile'),
     path('authors/<str:id>/edit/', views.editprofile, name='editprofile'),
     path('api/authors/<str:id>/edit/', views.api_editprofile, name='api_editprofile'),
+    path('api/authors/<str:serial>/inbox', views.inbox, name='inbox'),
     
     path('api/authors/<str:serial>/following/<path:foreign_fqid>/', views.following_detail, name='following_detail'),
     path('api/authors/<str:serial>/followers/<path:foreign_fqid>/', views.followers_detail, name='followers_detail'),
