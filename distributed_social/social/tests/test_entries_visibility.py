@@ -1,4 +1,5 @@
 from django.test import TestCase
+from django.urls import reverse
 from social.models import Entry, Following, Author, VisibilityType, ContentType
 from social.visibility import can_view_entry, visible_to
 
@@ -41,7 +42,7 @@ class EntryVisibilityTests(TestCase):
             (self.author_c, False, {"PUBLIC", "UNLISTED"}),
             (self.author_d, False, {"PUBLIC", "UNLISTED"}),
             (None,          False, {"PUBLIC", "UNLISTED"}),
-            (self.admin,    True,  {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"}),
+            (self.admin,    True,  {"PUBLIC", "UNLISTED", "FRIENDS"}),
         ]
 
         for requester, is_admin, expected_visibile in cases:
@@ -74,5 +75,17 @@ class EntryVisibilityTests(TestCase):
     def test_visible_to_admin(self):
         self.assertEqual(
             self._visible_visibilities(self.author_d, True),
-            {"PUBLIC", "UNLISTED", "FRIENDS", "DELETED"},
+            {"PUBLIC", "UNLISTED", "FRIENDS"},
         )
+
+class DeletedEntryAdminTests(TestCase):
+
+# a deleted entry stays in the database and the admin can still see it in the Django admin
+    def test_admin_site_lists_deleted_entries(self):
+        admin = Author.objects.create_user(username="admin", password="x", is_active=True, is_staff=True, is_superuser=True)
+        author = Author.objects.create_user(username="author", password="x", is_active=True)
+        entry = Entry.objects.create(author=author.pk, title="gone", content="x", contentType=ContentType.PLAIN, visibility=VisibilityType.DELETED)
+        self.client.force_login(admin)
+        response = self.client.get(reverse("admin:social_entry_changelist"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(entry, response.context["cl"].queryset)

@@ -384,7 +384,7 @@ class ReceivedEntryVisibilityTests(TestCase):
             "follower": (self.follower, {PUBLIC, UNLISTED}),
             "stranger": (self.stranger, {PUBLIC, UNLISTED}),
             "anonymous": (None, {PUBLIC, UNLISTED}),
-            "admin": (self.admin, {PUBLIC, UNLISTED, FRIENDS, DELETED}),
+            "admin": (self.admin, {PUBLIC, UNLISTED, FRIENDS}),
         }
         for name, (viewer, allowed) in cases.items():
             for visibility, entry in self.entries.items():

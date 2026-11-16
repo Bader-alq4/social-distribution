@@ -7,7 +7,8 @@
 <div>
     <h1>Author Profile: {{ author.display_name }}</h1>
     <p> {{author.description}}</p>
-    {% if author.profile_image %}<img src="{{ author.profile_image }}" alt="Profile Image" width="200" height="200">{% endif %}
+    {% if author.profile_image %}<img src="{{ author.profile_image }}" alt="Profile Image" width="200"
+        height="200">{%endif %}
     <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
 </div>
 
@@ -77,6 +78,14 @@
         {% for entry in entries %}
         <li>
             <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>
+            <!--Show the picture for image entries-->
+            {% if entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
+            <div>
+                <img src="/api/entries/{{ entry.id|urlencode:'' }}/image" alt="{{ entry.title }}"
+                    style="max-width: 300px; height: auto;">
+            </div>
+            {% endif %}
+
 
             {% if user.is_authenticated and user.pk == author.pk and entry.visibility != "DELETED" %}
             <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
