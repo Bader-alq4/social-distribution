@@ -99,3 +99,20 @@ class StoreFollowRequestTests(TestCase):
 
         self.assertFalse(Following.objects.get(follower=REMOTE_ID, following=lara.id).accepted)
         self.assertEqual(Author.objects.get(id=REMOTE_ID).display_name, "Steph Remote")
+        
+@override_settings(NODE_CREDENTIAL_KEY=Fernet.generate_key().decode())
+class FetchRemoteAuthorsTests(TestCase):
+    """The follow dropdown lists the authors on connected nodes."""
+
+    def setUp(self):
+        node = RemoteNode(api_base_url="https://node-b.example.com/api/",
+                          outbound_username="node", outbound_enabled=True)
+        node.set_outbound_password("secret")
+        node.save()
+
+    @patch("social.entry_federation.requests.get")
+    def test_lists_authors_from_connected_nodes(self, get):
+        get.return_value = MagicMock(status_code=200,
+                                     json=lambda: {"type": "authors", "authors": [REMOTE_AUTHOR]})
+        self.assertEqual(entry_federation.fetch_remote_authors(), [REMOTE_AUTHOR])
+        self.assertEqual(get.call_args.args[0], "https://node-b.example.com/api/authors/")

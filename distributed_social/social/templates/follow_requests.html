@@ -12,17 +12,17 @@
             {% if requester.serial %}
             <a href="{% url 'authorprofile' id=requester.serial %}">{{ requester.name }}</a>
             {% else %}
-            {{ requester.name }} (remote)
+            {{ requester.name }} (Remote)
             {% endif %}
             wants to follow you.
 
-            <form method="post" action="{% url 'approve_follower' %}">
+            <form method="post" action="{% url 'approve_follower' %}" style="display: inline;">
                 {% csrf_token %}
                 <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Approve</button>
             </form>
 
-            <form method="post" action="{% url 'deny_follower' %}">
+            <form method="post" action="{% url 'deny_follower' %}" style="display: inline;">
                 {% csrf_token %}
                 <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Deny</button>

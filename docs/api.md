@@ -121,11 +121,11 @@ Response `200`: `{"type": "follow_requests", "follow_requests": [list of follow 
 
 ### `/follow/`
 
-**POST**: form endpoint used by the website, not JSON; use PUT on `following/{FOREIGN_AUTHOR_FQID}/` from code. Follows a remote author by their full id, sent as the form field `author_id`. Used by the "Follow a remote author" form and the "Follow back" button on your own profile page.
+**POST**: form endpoint used by the website, not JSON; use PUT on `following/{FOREIGN_AUTHOR_FQID}/` from code. Follows a remote author by their full id, sent as the form field `author_id`. Used by the "Follow a remote author" dropdown and the "Follow back" button on your own profile page. The dropdown lists authors from every connected node, fetched from each node's `GET /api/authors/` with Basic Auth; authors you already follow are left out, and nodes that can't be reached are skipped.
 
 Always redirects back to your profile. On success the author appears under Following; on failure the profile shows the error, e.g. "No such author." or "Could not reach the author's node.". Not logged in redirects to the login page.
 
-- Example: Greg submits `author_id=https://node-b.example.com/api/authors/333` -> `302` to `/authors/111/`, and Steph is listed under Following
+- Example: Greg picks Steph from the dropdown and clicks follow -> `302` to `/authors/111/`, and Steph is listed under Following
 - Example: Greg clicks "Follow back" next to Steph in his Followers list -> same as above
 
 ## Remote follows

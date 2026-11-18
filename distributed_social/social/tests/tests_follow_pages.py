@@ -82,14 +82,14 @@ class RemoteFollowRequestPageTests(TestCase):
 
     def test_unknown_remote_requester_is_listed(self):
         html = self.client.get("/follow-requests/").content.decode()
-        self.assertIn(REMOTE_ID + " (remote)", html)
+        self.assertIn(REMOTE_ID + " (Remote)", html)
         self.assertIn(f'value="{REMOTE_ID}"', html)
 
     def test_stored_remote_requester_shows_name(self):
         Author.objects.create(id=REMOTE_ID, username="remote-222",
                               display_name="Steph Remote")
         html = self.client.get("/follow-requests/").content.decode()
-        self.assertIn("Steph Remote (remote)", html)
+        self.assertIn("Steph Remote (Remote)", html)
 
     def test_approve_remote_requester(self):
         self.client.post("/follow-requests/approve/", {"follower_id": REMOTE_ID})
@@ -118,4 +118,4 @@ class RemoteProfileListTests(TestCase):
                              ("Followers", "<h2>Following</h2>"),
                              ("Following", "</div>")]:
             with self.subTest(list=heading):
-                self.assertIn(REMOTE_ID + " (remote)", self.section(html, heading, end))
+                self.assertIn(REMOTE_ID + " (Remote)", self.section(html, heading, end))

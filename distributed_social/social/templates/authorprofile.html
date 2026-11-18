@@ -50,7 +50,7 @@
             {% if friend.serial %}
             <a href="{% url 'authorprofile' id=friend.serial %}">{{ friend.name }}</a>
             {% else %}
-            {{ friend.name }} (remote)
+            {{ friend.name }} (Remote)
             {% endif %}
         </li>
         {% empty %}
@@ -65,7 +65,7 @@
             {% if follower.serial %}
             <a href="{% url 'authorprofile' id=follower.serial %}">{{ follower.name }}</a>
             {% else %}
-            {{ follower.name }} (remote)
+            {{ follower.name }} (Remote)
             {% if follower.id not in following_ids %}
             <form method="post" action="{% url 'follow_by_id' %}">
                 {% csrf_token %}
@@ -84,11 +84,20 @@
     {% for message in messages %}
     <p>{{ message }}</p>
     {% endfor %}
+    {% if remote_authors %}
     <form method="post" action="{% url 'follow_by_id' %}">
         {% csrf_token %}
-        <input type="url" name="author_id" placeholder="Author_id, e.g. http://node-b.example.com/api/authors/333" required>
+        <select name="author_id" required>
+            <option value="">Choose an author</option>
+            {% for remote in remote_authors %}
+            <option value="{{ remote.id }}">{{ remote.displayName }} ({{ remote.host }})</option>
+            {% endfor %}
+        </select>
         <button type="submit">Follow remote author</button>
     </form>
+    {% else %}
+    <p>No remote authors to follow</p>
+    {% endif %}
 
     <h2>Following</h2>
     <ul>
@@ -97,7 +106,7 @@
             {% if followed.serial %}
             <a href="{% url 'authorprofile' id=followed.serial %}">{{ followed.name }}</a>
             {% else %}
-            {{ followed.name }} (remote)
+            {{ followed.name }} (Remote)
             <form method="post" action="{% url 'unfollow_by_id' %}">
                 {% csrf_token %}
                 <input type="hidden" name="author_id" value="{{ followed.id }}">
