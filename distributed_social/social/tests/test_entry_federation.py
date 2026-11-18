@@ -14,11 +14,13 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from social.entry_federation import (
-    RemoteEntryError, deliver_entry, inbox_for, node_for, referenced_local_images,
+    RemoteEntryError, deliver_entry, deliver_comment, deliver_like,
+    inbox_for, node_for, referenced_local_images,
     send_entry_to_inbox, store_remote_entry, sync_edited_entry,
 )
 from social.models import (
-    Author, ContentType, Entry, EntryRecipient, Following, HOST_PREFIX, RemoteNode, VisibilityType,
+    Author, Comment, ContentType, Entry, EntryRecipient, Following,
+    HOST_PREFIX, Like, RemoteNode, VisibilityType,
 )
 from social.templatetags.markdown_extras import render_markdown
 from social.visibility import remote_audience
@@ -436,6 +438,117 @@ class ReceivedEntryVisibilityTests(TestCase):
                     store_remote_entry(data, node_host)
 
 
+class OutgoingCommentLikeTests(FederationTestCase):
+    """Tests for sending comments and likes to remote nodes."""
+
+    def remote_entry(self):
+        return Entry.objects.create(
+            author=REMOTE_FRIEND,
+            title="Remote entry",
+            content="Hello from another node",
+            contentType=ContentType.PLAIN,
+            visibility=PUBLIC,
+        )
+
+    @patch("social.entry_federation.requests.post", return_value=ok())
+    def test_deliver_comment_to_remote_entry(self, post):
+        entry = self.remote_entry()
+
+        comment = Comment.objects.create(
+            author=self.author.id,
+            entry=entry.id,
+            contentType=ContentType.PLAIN,
+            comment="Nice post!",
+        )
+
+        self.assertTrue(deliver_comment(comment))
+
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
+        self.assertEqual(post.call_args.kwargs["auth"], ("a-on-b", "secret-b"))
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["type"], "comment")
+        self.assertEqual(payload["entry"], entry.id)
+        self.assertEqual(payload["comment"], "Nice post!")
+        self.assertEqual(payload["author"]["id"], self.author.id)
+
+    @patch("social.entry_federation.requests.post", return_value=ok())
+    def test_deliver_like_to_remote_entry(self, post):
+        entry = self.remote_entry()
+
+        like = Like.objects.create(
+            author=self.author.id,
+            object=entry.id,
+        )
+
+        self.assertTrue(deliver_like(like))
+
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
+        self.assertEqual(post.call_args.kwargs["auth"], ("a-on-b", "secret-b"))
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["type"], "like")
+        self.assertEqual(payload["object"], entry.id)
+        self.assertEqual(payload["author"]["id"], self.author.id)
+
+    @patch("social.entry_federation.requests.post", return_value=ok())
+    def test_deliver_like_to_comment_on_remote_entry(self, post):
+        entry = self.remote_entry()
+
+        comment = Comment.objects.create(
+            author=REMOTE_FRIEND,
+            entry=entry.id,
+            contentType=ContentType.PLAIN,
+            comment="A remote comment",
+        )
+
+        like = Like.objects.create(
+            author=self.author.id,
+            object=comment.id,
+        )
+
+        self.assertTrue(deliver_like(like))
+
+        post.assert_called_once()
+        self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["type"], "like")
+        self.assertEqual(payload["object"], comment.id)
+
+    @patch("social.entry_federation.requests.post")
+    def test_local_comment_does_not_get_delivered(self, post):
+        entry = self.entry(PUBLIC)
+
+        comment = Comment.objects.create(
+            author=self.author.id,
+            entry=entry.id,
+            contentType=ContentType.PLAIN,
+            comment="A local comment",
+        )
+
+        self.assertFalse(deliver_comment(comment))
+        post.assert_not_called()
+
+    @patch("social.entry_federation.requests.post", return_value=ok(500))
+    def test_failed_comment_delivery_returns_false(self, post):
+        entry = self.remote_entry()
+
+        comment = Comment.objects.create(
+            author=self.author.id,
+            entry=entry.id,
+            contentType=ContentType.PLAIN,
+            comment="This should still be saved locally",
+        )
+
+        self.assertFalse(deliver_comment(comment))
+        self.assertTrue(Comment.objects.filter(pk=comment.id).exists())
+        post.assert_called_once()
+
+
+
 def basic(username, password):
     """Authorization header value for HTTP Basic Auth"""
     return "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
@@ -463,6 +576,43 @@ class InboxTests(TestCase):
 
     def send(self, data):
         return self.node_client.post(self.url, data, format="json")
+
+    def local_entry(self, visibility=PUBLIC):
+        return Entry.objects.create(
+            author=self.author.id,
+            title="Local entry",
+            content="Hello from our node",
+            contentType=ContentType.PLAIN,
+            visibility=visibility,
+        )
+
+    def remote_activity_author(self):
+        return {
+            "type": "author",
+            "id": REMOTE_AUTHOR,
+            "displayName": "Remote Friend",
+            "host": NODE_B,
+        }
+
+    def remote_comment(self, entry_id):
+        return {
+            "type": "comment",
+            "id": REMOTE_AUTHOR + "/commented/comment-1",
+            "author": self.remote_activity_author(),
+            "entry": entry_id,
+            "contentType": ContentType.PLAIN,
+            "comment": "Hello from another node!",
+            "published": "2026-11-14T12:00:00Z",
+        }
+
+    def remote_like(self, object_id):
+        return {
+            "type": "like",
+            "id": REMOTE_AUTHOR + "/liked/like-1",
+            "author": self.remote_activity_author(),
+            "object": object_id,
+            "published": "2026-11-14T12:00:00Z",
+        }
 
     def stream_titles(self):
         self.client.force_login(self.author)
@@ -515,4 +665,95 @@ class InboxTests(TestCase):
         self.assertIn(f'href="{link}"', html)
         self.assertNotIn('href="/authors/remote/"', html)
         self.assertContains(self.client.get(link), "remote PUBLIC")
+
+    # local node can receive a comment from a remote node
+    def test_inbox_receives_remote_comment(self):
+        entry = self.local_entry()
+        data = self.remote_comment(entry.id)
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 200)
+
+        comment = Comment.objects.get(id=data["id"])
+        self.assertEqual(comment.author, REMOTE_AUTHOR)
+        self.assertEqual(comment.entry, entry.id)
+        self.assertEqual(comment.comment, "Hello from another node!")
+
+        # Receiving the same activity again must not create a duplicate
+        self.assertEqual(self.send(data).status_code, 200)
+        self.assertEqual(Comment.objects.filter(entry=entry.id).count(), 1)
+
+    # local node can receive a like from a remote node on an entry
+    def test_inbox_receives_remote_like_on_entry(self):
+        entry = self.local_entry()
+        data = self.remote_like(entry.id)
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 200)
+
+        like = Like.objects.get(id=data["id"])
+        self.assertEqual(like.author, REMOTE_AUTHOR)
+        self.assertEqual(like.object, entry.id)
+
+        # Duplicate delivery should not create another like
+        self.assertEqual(self.send(data).status_code, 200)
+        self.assertEqual(Like.objects.filter(object=entry.id).count(), 1)
+
+    # local node can receive a like from a remote node on a comment
+    def test_inbox_receives_remote_like_on_comment(self):
+        entry = self.local_entry()
+        comment_data = self.remote_comment(entry.id)
+
+        self.assertEqual(self.send(comment_data).status_code, 200)
+
+        data = self.remote_like(comment_data["id"])
+        data["id"] = REMOTE_AUTHOR + "/liked/like-on-comment"
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 200)
+
+        like = Like.objects.get(id=data["id"])
+        self.assertEqual(like.object, comment_data["id"])
+        self.assertEqual(like.author, REMOTE_AUTHOR)
+
+    # node B can't push a comment that is from node C
+    def test_inbox_rejects_comment_from_wrong_node(self):
+        entry = self.local_entry()
+        data = self.remote_comment(entry.id)
+
+        # Node B attempts to send an activity belonging to node C.
+        spoofed_author = NODE_C + "authors/spoofed"
+        data["author"] = {
+            "type": "author",
+            "id": spoofed_author,
+            "displayName": "Spoofed Author",
+        }
+        data["id"] = spoofed_author + "/commented/fake"
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Comment.objects.exists())
+
+    # can't recieve comment on an entry that doesn't exist
+    def test_inbox_rejects_comment_on_missing_entry(self):
+        data = self.remote_comment(HOST_PREFIX + "api/entries/nonexistent")
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Comment.objects.exists())
+
+    # can't recieve like on an entry or comment that doesn't exist
+    def test_inbox_rejects_like_on_missing_object(self):
+        data = self.remote_like(HOST_PREFIX + "api/entries/nonexistent")
+
+        response = self.send(data)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Like.objects.exists())
+
 

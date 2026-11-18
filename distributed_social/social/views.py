@@ -508,6 +508,8 @@ def create_comment(request, entry_id):
             {"detail": str(e)},
             status=status.HTTP_404_NOT_FOUND
         )
+    
+    entry_federation.deliver_comment(comment)
 
     serializer = CommentSerializer(comment)
 
@@ -531,6 +533,9 @@ def like_comment(request, comment_id):
             {"detail": str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
+
+    if created:
+        entry_federation.deliver_like(like)
 
     serializer = LikeSerializer(like)
 
@@ -582,7 +587,7 @@ def create_comment_page(request, id=None, entry_id=None, entry_fqid=None):
 
         content = request.POST.get("comment")
 
-        # Create the comment using your existing helper
+        # Create the comment using existing helper
         try:
             comment = comments.create_comment(
                 request.user.id,
@@ -616,9 +621,12 @@ def like_comment_page(request, comment_id, id=None, entry_id=None, entry_fqid=No
     )
 
     try:
-        comments.like_comment(request.user.id, comment_id)
+        like, created = comments.like_comment(request.user.id, comment_id)
     except ValueError as e:
         return HttpResponse(str(e), status=400)
+
+    if created:
+        entry_federation.deliver_like(like)
 
     return redirect(
         'comment_section_fqid',
@@ -1178,6 +1186,9 @@ def like_entry_page(request, id=None, entry_id=None, entry_fqid=None):
         return HttpResponse(str(e), status=404)
     except ValueError as e:
         return HttpResponse(str(e), status=400)
+
+    if created:
+        entry_federation.deliver_like(like)
 
     return redirect(
         'entry_detail_page_fqid',
