@@ -221,6 +221,32 @@ def fetch_remote_author(author_id):
         return None
     return data
 
+def fetch_remote_authors():
+    """Authors on every node that we share with, as author objects. Nodes are skipped if they can't be reached"""
+    authors = []
+    for node in RemoteNode.objects.filter(outbound_enabled=True):
+        try:
+            response = requests.get(
+                node.api_base_url + "authors/",
+                params={"size": 100},
+                auth=(node.outbound_username, node.get_outbound_password()),
+                headers={"Accept": "application/json"},
+                timeout=SEND_TIMEOUT,
+                allow_redirects=False,
+            )
+            data = response.json()
+        except (ImproperlyConfigured, requests.RequestException, ValueError) as error:
+            continue
+        if response.status_code != 200 or not isinstance(data, dict):
+            continue
+        for author in data.get("authors", []):
+            try:
+                validate_author(author, node.api_base_url)
+            except RemoteEntryError as error:
+                continue
+            authors.append(author)
+    return authors
+
 def delete_remote_relationship(remote_author, collection, local_author):
     """Remove our side of a relationship through the peer's existing REST API."""
     node = node_for(remote_author)
