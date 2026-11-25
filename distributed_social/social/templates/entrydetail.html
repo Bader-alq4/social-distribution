@@ -4,44 +4,86 @@
 {% block title %}{{ entry.title }}{% endblock %}
 
 {% block content %}
-<h1>{{ entry.title }}</h1>
 
-<p>By {{ author_display_name }} — {{ entry.published }}</p>
-<p>Visibility: {{ entry.visibility }}</p>
+<!-- Entry title and details -->
+<div class="entry-detail-header">
+    <h1>{{ entry.title }}</h1>
+
+    <p class="entry-detail-author">
+        By {{ author_display_name }}
+    </p>
+
+    <p class="entry-detail-date">
+        Published: {{ entry.published }}
+    </p>
+
+    <p class="entry-detail-visibility">
+        Visibility: {{ entry.visibility }}
+    </p>
+</div>
+
+<!-- Entry content -->
+<div class="entry-detail-content">
+
+    <!-- Convert CommonMark to HTML -->
+    {% if entry.contentType == "text/markdown" %}
+    <div>{{ entry.content|render_markdown }}</div>
+
+    <!-- Display image entries -->
+    {% elif entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
+    <img class="entry-detail-image"
+         src="data:{{ entry.contentType }},{{ entry.content }}"
+         alt="{{ entry.title }}">
+
+    <p>
+        Use this image in a CommonMark entry:
+        <code>![{{ entry.title }}]({{ entry.id }}/image)</code>
+    </p>
+
+    <!-- Display plain text content -->
+    {% else %}
+    <p>{{ entry.content }}</p>
+    {% endif %}
+
+</div>
+
+<!-- Share link -->
 {% if entry.visibility == "PUBLIC" or entry.visibility == "UNLISTED" %}
-<p>Share link: <a href="{{ request.build_absolute_uri }}">{{ request.build_absolute_uri }}</a></p>
+<div class="entry-detail-share">
+    <p>
+        Share link:
+        <a href="{{ request.build_absolute_uri }}">
+            {{ request.build_absolute_uri }}
+        </a>
+    </p>
+</div>
 {% endif %}
 
+<!-- Likes -->
+<div class="entry-detail-likes">
+    <p>Likes: {{ likes_count }}</p>
+</div>
 
-<!--Convert commonMark to HTML-->
-{% if entry.contentType == "text/markdown" %}
-<div>{{ entry.content|render_markdown }}</div>
+<!-- Entry actions -->
+<div class="entry-detail-actions">
 
-<!--Browser decodes base64 data and displays image-->
-{% elif entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
-<img src="data:{{ entry.contentType }},{{ entry.content }}" alt="{{ entry.title }}"
-    style="max-width: 100%; height: auto;">
-<p>Use this image in a CommonMark entry: <code>![{{ entry.title }}]({{ entry.id }}/image)</code></p>
+    <form method="post" action="{% url 'like_entry_fqid' entry_fqid=entry.id %}">
+        {% csrf_token %}
+        <button type="submit">Like</button>
+    </form>
 
+    <a class="button-link"
+       href="{% url 'comment_section_fqid' entry_fqid=entry.id %}">
+        View Comments
+    </a>
 
-<!--Display plain text content-->
-{% else %}
-<p>{{ entry.content }}</p>
-{% endif %}
+    {% if is_owner %}
+    <a class="button-link"
+       href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">
+        Edit
+    </a>
+    {% endif %}
 
-<!--Display likes-->
-<p>Likes: {{ likes_count }}</p>
-<form method="post" action="{% url 'like_entry_fqid' entry_fqid=entry.id %}">
-    {% csrf_token %}
-    <input type="submit" value="Like">
-</form>
+</div>
 
-<!--Comment section button-->
-<a href="{% url 'comment_section_fqid' entry_fqid=entry.id %}">View the Comment
-    Section</a>
-
-<!--Show edit link if the user is the owner-->
-{% if is_owner %}
-<a href="{% url 'editentry' id=entry.author_serial entry_id=entry.entry_serial %}">Edit</a>
-{% endif %}
 {% endblock %}

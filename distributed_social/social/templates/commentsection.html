@@ -4,44 +4,67 @@
 {% block title %}Comments on {{ entry.title }}{% endblock %}
 
 {% block content %}
-<h1>{{ entry.title }}</h1>
 
-<p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
-<p>Visibility: {{ entry.visibility }}</p>
+<a class="back-button" href="{% url 'entry_detail_page_fqid' entry_fqid=entry.id %}">&larr; Back</a>
 
-{% if entry.contentType == "text/markdown" %}
-<div>{{ entry.content|render_markdown }}</div>
-{% else %}
-<p>{{ entry.content }}</p>
-{% endif %}
+<!-- Entry information -->
+<div class="comment-entry-info">
+    <h1>{{ entry.title }}</h1>
+    <p>By {{ entry.author_display_name }} — {{ entry.published }}</p>
+    <p>Visibility: {{ entry.visibility }}</p>
+</div>
 
-<div>
+<!-- Entry content -->
+<div class="comment-entry-content">
+    {% if entry.contentType == "text/markdown" %}
+    <div>{{ entry.content|render_markdown }}</div>
+    {% else %}
+    <p>{{ entry.content }}</p>
+    {% endif %}
+</div>
+
+<!-- Add a comment -->
+<div class="comment-section">
     <h2>Add a Comment</h2>
-    <form method="post" action="{% url 'create_comment_fqid' entry_fqid=entry.id %}">
+
+    <form class="comment-form" method="post" action="{% url 'create_comment_fqid' entry_fqid=entry.id %}">
         {% csrf_token %}
-        <textarea name="comment" rows="4" cols="50" required></textarea><br>
-        <input type="submit" value="Submit">
+
+        <label for="comment-text">Your Comment</label>
+        <textarea id="comment-text" name="comment" rows="4" cols="50" required></textarea>
+
+        <button type="submit">Post Comment</button>
     </form>
 </div>
 
-<div>
+<!-- Existing comments -->
+<div class="comment-section">
     <h2>Comments</h2>
 
-    {% for comment in comments %}
-        <div>
-            <p>{{ comment.author_display_name }}</p>
+    <div class="comment-list">
+        {% for comment in comments %}
+        <div class="comment-item">
+
+            <p class="comment-author">{{ comment.author_display_name }}</p>
+
             <p>{{ comment.comment }}</p>
-            <p>{{ comment.published }}</p>
-            <p>Likes: {{ comment.likes_count }}</p>
-            <form method="post" action="{% url 'like_comment_fqid' entry_fqid=entry.id comment_id=comment.id %}">
-                {% csrf_token %}
-                <input type="submit" value="Like">
-            </form>
+
+            <p class="comment-date">{{ comment.published }}</p>
+
+            <div class="comment-actions">
+                <span>Likes: {{ comment.likes_count }}</span>
+
+                <form method="post" action="{% url 'like_comment_fqid' entry_fqid=entry.id comment_id=comment.id %}">
+                    {% csrf_token %}
+                    <button type="submit">Like</button>
+                </form>
+            </div>
+
         </div>
-    {% empty %}
+        {% empty %}
         <p>No comments yet.</p>
-    {% endfor %}
+        {% endfor %}
+    </div>
 </div>
 
-<a href="{% url 'entry_detail_page_fqid' entry_fqid=entry.id %}"> Back </a>
 {% endblock %}

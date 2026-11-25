@@ -3,34 +3,47 @@
 {% block title %}Follow Requests{% endblock %}
 
 {% block content %}
-<a href="{% url 'index' %}">Back</a>
-<div>
-    <h1>Follow Requests</h1>
-    <ul>
-        {% for requester in requesters %}
-        <li>
-            {% if requester.serial %}
-            <a href="{% url 'authorprofile' id=requester.serial %}">{{ requester.name }}</a>
-            {% else %}
-            {{ requester.name }} (Remote)
-            {% endif %}
-            wants to follow you.
 
-            <form method="post" action="{% url 'approve_follower' %}" style="display: inline;">
+<a class="back-button" href="{% url 'index' %}">← Back</a>
+
+<h1>Follow Requests</h1>
+
+<ul class="request-list">
+    {% for requester in requesters %}
+    <li>
+        <div class="request-info">
+            {% if requester.serial %}
+            <a class="person-link" href="{% url 'authorprofile' id=requester.serial %}">
+                {{ requester.name }}
+            </a>
+            {% else %}
+            <strong>{{ requester.name }} (Remote)</strong>
+            {% endif %}
+
+            <p>wants to follow you.</p>
+        </div>
+
+        <div class="request-actions">
+            <form method="post" action="{% url 'approve_follower' %}">
                 {% csrf_token %}
                 <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Approve</button>
             </form>
 
-            <form method="post" action="{% url 'deny_follower' %}" style="display: inline;">
+            <form method="post" action="{% url 'deny_follower' %}">
                 {% csrf_token %}
                 <input type="hidden" name="follower_id" value="{{ requester.id }}">
                 <button type="submit">Deny</button>
             </form>
-        </li>
-        {% empty %}
-        <li>No follow requests.</li>
-        {% endfor %}
-    </ul>
-</div>
+        </div>
+    </li>
+
+    {% empty %}
+    <li class="empty-requests">
+        <p>No follow requests.</p>
+        <p>New follow requests will appear here when someone wants to follow you.</p>
+    </li>
+    {% endfor %}
+</ul>
+
 {% endblock %}

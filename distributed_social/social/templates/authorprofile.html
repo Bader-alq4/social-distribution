@@ -3,15 +3,35 @@
 {% block title %}{{ author.display_name }}{% endblock %}
 
 {% block content %}
-<a href="{% url 'index' %}">Back</a>
-<div>
-    <h1>Author Profile: {{ author.display_name }}</h1>
-    <p> {{author.description}}</p>
-    {% if author.profile_image %}<img src="{{ author.profile_image }}" alt="Profile Image" width="200"
-        height="200">{%endif %}
-    <p> GitHub: <a href="{{ author.github }}" target="_blank">{{ author.github }}</a></p>
+<a class="back-button" href="{% url 'index' %}">← Back</a>
+
+<!-- Profile information -->
+<div class="profile-header">
+    {% if author.profile_image %}
+    <img class="profile-picture"
+         src="{{ author.profile_image }}"
+         alt="Profile Image">
+    {% endif %}
+
+    <div class="profile-info">
+        <h1>{{ author.display_name }}</h1>
+
+        {% if author.description %}
+        <p>{{ author.description }}</p>
+        {% endif %}
+
+        {% if author.github %}
+        <p>
+            GitHub:
+            <a href="{{ author.github }}" target="_blank" rel="noopener noreferrer">
+                {{ author.github }}
+            </a>
+        </p>
+        {% endif %}
+    </div>
 </div>
 
+<!-- Follow buttons -->
 {% if user.is_authenticated and user.pk != author.pk %}
 <div>
     {% if follow_state == "following" %}
@@ -33,44 +53,55 @@
 </div>
 {% endif %}
 
-{% if user.is_authenticated and user.pk == author.pk %}
-<a href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
-{% endif %}
+<!-- Profile actions -->
+<div class="profile-actions">
+    {% if user.is_authenticated and user.pk == author.pk %}
+    <a class="edit-profile-button" href="{% url 'editprofile' id=author.serial %}">Edit Profile</a>
+    {% endif %}
 
-{% if user.is_authenticated and user.id == author.id %}
-<div style="margin-top: 10px;">
-    <a href="{% url 'createentry' id=author.serial %}">Create Entry</a>
+    {% if user.is_authenticated and user.id == author.id %}
+    <a class="create-entry-button" href="{% url 'createentry' id=author.serial %}">+ Create Entry</a>
+    {% endif %}
 </div>
 
-<div>
+{% if user.is_authenticated and user.id == author.id %}
+
+<!-- Friends -->
+<div class="profile-section">
     <h2>Friends</h2>
-    <ul>
+    <ul class="people-list">
         {% for friend in friends %}
         <li>
             {% if friend.serial %}
-            <a href="{% url 'authorprofile' id=friend.serial %}">{{ friend.name }}</a>
+            <a class="person-link" href="{% url 'authorprofile' id=friend.serial %}">{{ friend.name }}</a>
             {% else %}
-            {{ friend.name }} (Remote)
+            <span>{{ friend.name }} (Remote)</span>
             {% endif %}
         </li>
         {% empty %}
         <li>No friends yet.</li>
         {% endfor %}
     </ul>
+</div>
 
+<!-- Followers -->
+<div class="profile-section">
     <h2>Followers</h2>
-    <ul>
+    <ul class="people-list">
         {% for follower in followers %}
         <li>
             {% if follower.serial %}
-            <a href="{% url 'authorprofile' id=follower.serial %}">{{ follower.name }}</a>
+            <a class="person-link" href="{% url 'authorprofile' id=follower.serial %}">
+                {{ follower.name }}
+            </a>
             {% else %}
-            {{ follower.name }} (Remote)
+            <span>{{ follower.name }} (Remote)</span>
+
             {% if follower.id not in following_ids %}
             <form method="post" action="{% url 'follow_by_id' %}">
                 {% csrf_token %}
                 <input type="hidden" name="author_id" value="{{ follower.id }}">
-                <button type="submit">Follow back</button> 
+                <button type="submit">Follow back</button>
             </form>
             {% endif %}
             {% endif %}
@@ -79,34 +110,51 @@
         <li>No followers yet.</li>
         {% endfor %}
     </ul>
+</div>
 
+<!-- Follow a remote author -->
+<div class="profile-section">
     <h2>Follow a remote author</h2>
+
     {% for message in messages %}
     <p>{{ message }}</p>
     {% endfor %}
+
     {% if remote_authors %}
     <form method="post" action="{% url 'follow_by_id' %}">
         {% csrf_token %}
-        <select name="author_id" required>
+
+        <label for="remote-author">Select a remote author</label>
+        <select id="remote-author" name="author_id" required>
             <option value="">Choose an author</option>
             {% for remote in remote_authors %}
-            <option value="{{ remote.id }}">{{ remote.displayName }} ({{ remote.host }})</option>
+            <option value="{{ remote.id }}">
+                {{ remote.displayName }} ({{ remote.host }})
+            </option>
             {% endfor %}
         </select>
+
         <button type="submit">Follow remote author</button>
     </form>
     {% else %}
-    <p>No remote authors to follow</p>
+    <p>No remote authors available to follow.</p>
     {% endif %}
+</div>
 
+<!-- Following -->
+<div class="profile-section">
     <h2>Following</h2>
-    <ul>
+
+    <ul class="people-list">
         {% for followed in following %}
         <li>
             {% if followed.serial %}
-            <a href="{% url 'authorprofile' id=followed.serial %}">{{ followed.name }}</a>
+            <a class="person-link" href="{% url 'authorprofile' id=followed.serial %}">
+                {{ followed.name }}
+            </a>
             {% else %}
-            {{ followed.name }} (Remote)
+            <span>{{ followed.name }} (Remote)</span>
+
             <form method="post" action="{% url 'unfollow_by_id' %}">
                 {% csrf_token %}
                 <input type="hidden" name="author_id" value="{{ followed.id }}">
@@ -119,15 +167,22 @@
         {% endfor %}
     </ul>
 </div>
+
 {% endif %}
 
-<div>
+<!-- Author posts -->
+<div class="profile-posts">
     <h2> Posts by {{ author.display_name }}</h2>
     <ul>
         {% for entry in entries %}
-        <li>
-            <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">{{ entry.title }}</a>
-            <!--Show the picture for image entries-->
+        <li class="post-card">
+            <h3>
+                <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">
+                    {{ entry.title }}
+                </a>
+            </h3>
+
+            <!-- Show the picture for image entries -->
             {% if entry.contentType == "image/png;base64" or entry.contentType == "image/jpeg;base64" %}
             <div>
                 <img src="/api/entries/{{ entry.id|urlencode:'' }}/image" alt="{{ entry.title }}"
@@ -135,19 +190,24 @@
             </div>
             {% endif %}
 
-
             {% if user.is_authenticated and user.pk == author.pk and entry.visibility != "DELETED" %}
-            <a style="margin-left: 12px;" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
-            <span class="badge">{{ entry.visibility }}</span>
+            <p class="post-visibility">
+                Visibility: {{ entry.visibility }}
+            </p>
 
-            <!--If user is authenticated, show delete option-->
-            <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
-                {% csrf_token %}
-                <button type="submit">Delete</button>
-            </form>
+            <div class="profile-actions">
+                <a class="button-link" href="{% url 'editentry' id=author.serial entry_id=entry.serial %}">Edit</a>
+
+                <!-- If user is authenticated, show delete option -->
+                <form method="post" action="{% url 'deleteentry' id=author.serial entry_id=entry.serial %}">
+                    {% csrf_token %}
+                    <button type="submit">Delete</button>
+                </form>
+            </div>
             {% endif %}
         </li>
         {% endfor %}
     </ul>
 </div>
+
 {% endblock %}
