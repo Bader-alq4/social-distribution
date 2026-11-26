@@ -1,4 +1,5 @@
 import base64
+from urllib.parse import urlsplit
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.admin.views.decorators import staff_member_required
@@ -12,6 +13,7 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
 
 from django.utils import timezone
 from django.http import HttpResponseForbidden, Http404, HttpResponseNotAllowed 
@@ -65,7 +67,12 @@ def index(request):
         pk = request.user.pk
         if Author.objects.get(pk=pk).is_superuser:
             show_admin_link = True
-    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
+
+    remote_authors = entry_federation.fetch_remote_authors()
+    for remote in remote_authors:
+        remote['id'] = remote['id'].rstrip('/')
+        remote['node'] = urlsplit(remote['id']).hostname.split('.')[0]
+    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link, 'remote_authors': remote_authors})
 
 def authorprofile(request, id):
     """Render author `id`'s profile page with their entries, most recent first"""

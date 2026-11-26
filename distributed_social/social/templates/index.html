@@ -25,4 +25,25 @@
     {% endfor %}
 </ul>
 
+
+<h2>Remote Authors</h2>
+
+<ul class="author-list">
+    {% for remote in remote_authors %}
+    <li>
+        <span>{{ remote.displayName }} ({{ remote.node }})</span>
+
+        {% if user.is_authenticated %}
+        <form method="post" action="{% url 'follow_by_id' %}">
+            {% csrf_token %}
+            <input type="hidden" name="author_id" value="{{ remote.id }}">
+            <button type="submit">Follow</button>
+        </form>
+        {% endif %}
+    </li>
+    {% empty %}
+    <li>No remote authors found.</li>
+    {% endfor %}
+</ul>
+
 {% endblock %}
