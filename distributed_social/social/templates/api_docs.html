@@ -11,7 +11,7 @@
   <div id="swagger-ui"></div>
   <noscript>Enable JavaScript to use Swagger UI, or download the OpenAPI JSON above.</noscript>
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
-  <script>
+  <script nonce="{{ csp_nonce }}">
     window.ui = SwaggerUIBundle({
       url: "{% url 'openapi_schema' %}",
       dom_id: '#swagger-ui',
