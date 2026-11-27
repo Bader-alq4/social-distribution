@@ -31,10 +31,16 @@ def like_entry(author_id, entry_id):
     if not can_access:
         raise ValueError("You cannot like an entry you cannot access.")
 
-    return Like.objects.get_or_create(
+    from .comments import _require_entry_access
+    _require_entry_access(author_id, entry_id)
+    like, created = Like.objects.get_or_create(
         author=author_id,
         object=entry.id
     )
+    if created:
+        from .activity_federation import deliver_activity
+        deliver_activity(like)
+    return like, created
 
 def get_likes(user_id, entry_id):
     "retrieve all likes on an entry"

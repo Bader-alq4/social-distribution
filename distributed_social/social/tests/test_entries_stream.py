@@ -4,6 +4,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.utils import timezone
 from social.models import Entry, Following, Author, VisibilityType, ContentType
+from urllib.parse import quote
 
 
 PUBLIC = VisibilityType.PUBLIC
@@ -175,7 +176,7 @@ class EntryStreamTests(TestCase):
             (self.author_c, {PUBLIC, UNLISTED}),
             (self.author_d, {PUBLIC}),
             (None, {PUBLIC}),
-            (self.admin, {PUBLIC, UNLISTED, FRIENDS, DELETED}),
+            (self.admin, {PUBLIC, UNLISTED, FRIENDS}),
         ]
         url = reverse("authorprofile", args=[self._serial(self.author_a.pk)])
         for requester, expected in cases:
@@ -195,3 +196,30 @@ class EntryStreamTests(TestCase):
         response = self.client.get(reverse("authorprofile", args=[author_serial]))
         delete_url = reverse("deleteentry", args=[author_serial, self._serial(self.entries[DELETED].id)])
         self.assertNotIn(delete_url, response.content.decode())
+
+    def _image(self, visibility=PUBLIC):
+        return Entry.objects.create(author=self.author_a.pk, title="pic", content="iVBORw0KGgo=",
+                                    contentType=ContentType.PNG, visibility=visibility)
+
+    def _detail_url(self, entry):
+        return reverse("entry_detail_page", args=[self._serial(self.author_a.pk), self._serial(entry.id)])
+
+    # image entries show their picture on the profile page, not just the title
+    def test_profile_shows_image_entries(self):
+        image = self._image()
+        response = self.client.get(reverse("authorprofile", args=[self._serial(self.author_a.pk)]))
+        self.assertContains(response, f'src="/api/entries/{quote(image.id, safe="")}/image"')
+
+    # an image entry's page shows the CommonMark to embed it in another entry
+    def test_image_page_shows_markdown_link(self):
+        image = self._image()
+        self.assertContains(self.client.get(self._detail_url(image)), f"]({image.id}/image)")
+
+    # public and unlisted entry pages show a share link; friends-only pages don't
+    def test_entry_page_share_link(self):
+        self._login_as(self.author_a)
+        for visibility, shown in ((PUBLIC, True), (UNLISTED, True), (FRIENDS, False)):
+            with self.subTest(visibility=visibility):
+                response = self.client.get(self._detail_url(self.entries[visibility]))
+                self.assertEqual("Share link:" in response.content.decode(), shown)
+

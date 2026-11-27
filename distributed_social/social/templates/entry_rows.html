@@ -2,15 +2,39 @@
 <ul class="entry-list">
     {% for entry in page_obj %}
     <li class="entry-row">
-        <a class="entry-title" href="{% url 'entry_detail_page' entry.author_serial entry.entry_serial %}">
-            {{ entry.title }}
-        </a>
-        <span class="entry-meta">
-            by
-            <a href="{% url 'authorprofile' entry.author_serial %}">{{ entry.author_display_name }}</a>
+
+        <!-- Post title -->
+        <h3>
+            {% if entry.is_local %}
+            <a class="entry-title"
+                href="{% url 'entry_detail_page' entry.author_serial entry.entry_serial %}">
+                {{ entry.title }}
+            </a>
+            {% else %}
+            <a class="entry-title" href="/entries/{{ entry.id|urlencode:'' }}/">
+                {{ entry.title }}
+            </a>
+            {% endif %}
+        </h3>
+
+        <!-- Author and date -->
+        <p class="entry-meta">
+            By
+            {% if entry.is_local %}
+            <a href="{% url 'authorprofile' entry.author_serial %}">
+                {{ entry.author_display_name }}
+            </a>
+            {% else %}
+            {{ entry.author_display_name }}
+            {% endif %}
             · {{ entry.published }}
-            · <span class="badge badge-{{ entry.visibility|lower }}">{{ entry.visibility }}</span>
-        </span>
+        </p>
+
+        <!-- Visibility -->
+        <p class="entry-visibility">
+            Visibility: {{ entry.visibility }}
+        </p>
+
     </li>
     {% endfor %}
 </ul>

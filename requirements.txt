@@ -3,3 +3,4 @@ djangorestframework>=3.16,<4
 
 markdown
 bleach
+cryptography==50.0.2
