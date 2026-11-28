@@ -1,4 +1,5 @@
 import base64
+import re
 from urllib.parse import urlsplit
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required, permission_required
@@ -13,6 +14,7 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from django.db.models import Q
 
 
 from django.utils import timezone
@@ -59,20 +61,28 @@ def signup(request):
     return render(request, 'signup.html', {'form': form})
 
 def index(request):
+
+    remote_ids=[]
+    for remote in entry_federation.fetch_remote_authors():
+        entry_federation.import_author(remote)
+        remote_ids.append(remote['id'].rstrip('/'))
+
+    local_prefix = HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX
     authors = Author.objects.filter(
-        id__startswith=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX, is_active=True,
+        Q(id__startswith=local_prefix, is_active=True) | Q(id__in=remote_ids)
     ).order_by('date_joined', 'id')
+
+    for author in authors:
+        author.is_remote = not author.id.startswith(local_prefix)
+        if author.is_remote:
+            author.node = urlsplit(author.id).hostname.split('.')[0]
+
     show_admin_link = False
     if request.user.pk is not None:
         pk = request.user.pk
         if Author.objects.get(pk=pk).is_superuser:
             show_admin_link = True
-
-    remote_authors = entry_federation.fetch_remote_authors()
-    for remote in remote_authors:
-        remote['id'] = remote['id'].rstrip('/')
-        remote['node'] = urlsplit(remote['id']).hostname.split('.')[0]
-    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link, 'remote_authors': remote_authors})
+    return render(request, 'index.html', {'authors': authors, 'show_admin_link': show_admin_link})
 
 def authorprofile(request, id):
     """Render author `id`'s profile page with their entries, most recent first"""
@@ -97,7 +107,8 @@ def authorprofile(request, id):
             context['friends'] = authors_for_display(list(follows.friends(author.id)))
             context['following_ids'] = set(follows.following(author.id))
             context['remote_authors'] = [
-                remote for remote in entry_federation.fetch_remote_authors()
+                dict(remote, node=node_label(remote["id"]))
+                for remote in entry_federation.fetch_remote_authors()
                 if remote["id"].rstrip("/") not in context['following_ids']
             ]
         else:
@@ -519,8 +530,6 @@ def create_comment(request, entry_id):
             {"detail": str(e)},
             status=status.HTTP_404_NOT_FOUND
         )
-    
-    entry_federation.deliver_comment(comment)
 
     serializer = CommentSerializer(comment)
 
@@ -544,9 +553,6 @@ def like_comment(request, comment_id):
             {"detail": str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-
-    if created:
-        entry_federation.deliver_like(like)
 
     serializer = LikeSerializer(like)
 
@@ -636,9 +642,6 @@ def like_comment_page(request, comment_id, id=None, entry_id=None, entry_fqid=No
     except ValueError as e:
         return HttpResponse(str(e), status=400)
 
-    if created:
-        entry_federation.deliver_like(like)
-
     return redirect(
         'comment_section_fqid',
         entry_fqid=entry_fqid
@@ -697,6 +700,13 @@ def unfollow_by_id(request):
     follows.unfollow(request.user.id, target)
     return redirect('authorprofile', id=request.user.serial)
 
+def node_label(author_id):
+    """Short name for an author's node: Heroku hostnames lose the random suffix and .herokuapp.com"""
+    host = urlsplit(author_id).hostname or author_id
+    if host.endswith(".herokuapp.com"):
+        host = host[:-len(".herokuapp.com")]
+        host = re.sub(r"-[0-9a-f]{12}$", "", host)
+    return host
 
 def authors_for_display(author_ids):
     """
@@ -708,7 +718,9 @@ def authors_for_display(author_ids):
         {
             "id": author_id,
             "name": names.get(author_id, author_id),
-            "serial": serial_from_fqid(author_id) if is_local(author_id) else None
+            "serial": serial_from_fqid(author_id) if is_local(author_id) else None,
+            "node": None if is_local(author_id) else node_label(author_id),
+            "host": None if is_local(author_id) else urlsplit(author_id).hostname,
         }
         for author_id in author_ids
     ]
@@ -1197,9 +1209,6 @@ def like_entry_page(request, id=None, entry_id=None, entry_fqid=None):
         return HttpResponse(str(e), status=404)
     except ValueError as e:
         return HttpResponse(str(e), status=400)
-
-    if created:
-        entry_federation.deliver_like(like)
 
     return redirect(
         'entry_detail_page_fqid',
