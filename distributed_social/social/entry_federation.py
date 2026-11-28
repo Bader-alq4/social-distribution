@@ -19,8 +19,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from .models import (Author, Entry, Comment, Like, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX, EntryInbox)
-from .serializers import EntrySerializer, CommentSerializer, LikeSerializer
-from .serializers import AuthorSerializer, EntrySerializer
+from .serializers import AuthorSerializer, EntrySerializer, CommentSerializer, LikeSerializer
 from .utils import rebuild_fqid
 from .visibility import is_local, remote_audience
 
@@ -237,14 +236,14 @@ def fetch_remote_authors():
                 allow_redirects=False,
             )
             data = response.json()
-        except (ImproperlyConfigured, requests.RequestException, ValueError) as error:
+        except (ImproperlyConfigured, requests.RequestException, ValueError):
             continue
         if response.status_code != 200 or not isinstance(data, dict):
             continue
         for author in data.get("authors", []):
             try:
                 validate_author(author, node.api_base_url)
-            except RemoteEntryError as error:
+            except RemoteEntryError:
                 continue
             authors.append(author)
     return authors
