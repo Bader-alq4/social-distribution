@@ -18,8 +18,8 @@ from django.utils import timezone
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import (Author, Entry, Comment, Like, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX, EntryInbox)
-from .serializers import AuthorSerializer, EntrySerializer, CommentSerializer, LikeSerializer
+from .models import (Author, Entry, EntryRecipient, RemoteNode, ContentType, VisibilityType, HOST_PREFIX, ENTRY_PREFIX, EntryInbox)
+from .serializers import AuthorSerializer, EntrySerializer
 from .utils import rebuild_fqid
 from .visibility import is_local, remote_audience
 
@@ -309,40 +309,6 @@ def deliver_entry(entry):
     """
     return _deliver(entry, remote_audience(entry), failed_hosts=set())
 
-def deliver_comment(comment):
-    """
-    Send a comment to the remote node hosting the entry it belongs to.
-    Local entries do not need federation.
-    """
-    entry = Entry.objects.filter(pk=comment.entry).first()
-
-    if entry is None or is_local(entry.author):
-        return False
-
-    payload = CommentSerializer(comment).data
-    return post_to_inbox(inbox_for(entry.author), payload)
-
-
-def deliver_like(like):
-    """
-    Send a like to the remote node hosting the entry being liked.
-    If the like targets a comment, find that comment's parent entry.
-    """
-    entry = Entry.objects.filter(pk=like.object).first()
-
-    if entry is None:
-        comment = Comment.objects.filter(pk=like.object).first()
-
-        if comment is not None:
-            entry = Entry.objects.filter(pk=comment.entry).first()
-
-    if entry is None or is_local(entry.author):
-        return False
-
-    payload = LikeSerializer(like).data
-    return post_to_inbox(inbox_for(entry.author), payload)
-
-
 # sends updated entries to everyone allowed to see them now, and sends a DELETED notice to inboxes that lost access
 def sync_edited_entry(entry):
     """
@@ -615,141 +581,3 @@ def store_follow_request(data, node_host, author_id):
                                        collection='following').delete()
     
     return follows.request_follow(actor_id, author_id)
-
-
-
-def _validate_remote_activity(data, node_host, activity_type, id_suffix):
-    """Validate the sender and ID of an incoming comment or like."""
-    try:
-        if data.get("type") != activity_type:
-            raise RemoteEntryError(f"Expected activity type '{activity_type}'.")
-
-        activity_id = data["id"].rstrip("/")
-        author = data["author"]
-        author_id = author["id"].rstrip("/")
-
-    except (KeyError, TypeError, AttributeError):
-        raise RemoteEntryError(
-            f"A {activity_type} needs an id and an author with an id."
-        )
-
-    if not isinstance(author, dict):
-        raise RemoteEntryError("The activity author must be an object.")
-
-    if is_local(author_id):
-        raise RemoteEntryError("A node cannot send activities for its own authors.")
-
-    if not author_id.startswith(node_host.rstrip("/") + "/"):
-        raise RemoteEntryError("A node can only send activities from its own authors.")
-
-    expected_prefix = author_id + "/" + id_suffix + "/"
-
-    if not activity_id.startswith(expected_prefix) or not activity_id[len(expected_prefix):]:
-        raise RemoteEntryError("The activity ID must belong to its author.")
-
-    return activity_id, author, author_id
-
-
-def _validate_local_activity_target(entry_id, author_id):
-    """Check that a remote author can interact with a locally hosted entry."""
-    entry = Entry.objects.filter(pk=entry_id).first()
-
-    if entry is None or not is_local(entry.author):
-        raise RemoteEntryError("The target entry does not exist on this node.")
-
-    if entry.visibility == VisibilityType.DELETED:
-        raise RemoteEntryError("Cannot interact with a deleted entry.")
-
-    can_access = (
-        entry.visibility in (VisibilityType.PUBLIC, VisibilityType.UNLISTED)
-        or (
-            entry.visibility == VisibilityType.FRIENDS
-            and (
-                author_id == entry.author
-                or follows.are_friends(author_id, entry.author)
-            )
-        )
-    )
-
-    if not can_access:
-        raise RemoteEntryError("The activity author cannot access this entry.")
-
-    return entry
-
-
-def store_remote_comment(data, node_host):
-    """Store a comment received from another node."""
-    activity_id, author, author_id = _validate_remote_activity(
-        data, node_host, "comment", "commented"
-    )
-
-    try:
-        entry_id = data["entry"].rstrip("/")
-        content_type = data["contentType"]
-        content = data["comment"]
-    except (KeyError, TypeError, AttributeError):
-        raise RemoteEntryError("A comment needs an entry, contentType, and comment.")
-
-    if content_type not in ContentType.values:
-        raise RemoteEntryError("Unknown comment contentType.")
-
-    if not isinstance(content, str) or not content.strip():
-        raise RemoteEntryError("Comment content is required.")
-
-    _validate_local_activity_target(entry_id, author_id)
-
-    import_author(author)
-
-    comment, created = Comment.objects.get_or_create(
-        id=activity_id,
-        defaults={
-            "author": author_id,
-            "entry": entry_id,
-            "contentType": content_type,
-            "comment": content,
-            "published": parse_datetime(str(data.get("published") or "")) or timezone.now(),
-        },
-    )
-
-    return comment, created
-
-
-def store_remote_like(data, node_host):
-    """Store a like received from another node."""
-    activity_id, author, author_id = _validate_remote_activity(
-        data, node_host, "like", "liked"
-    )
-
-    try:
-        object_id = data["object"].rstrip("/")
-    except (KeyError, TypeError, AttributeError):
-        raise RemoteEntryError("A like needs an object to like.")
-
-    # A like can target either an entry or a comment.
-    entry = Entry.objects.filter(pk=object_id).first()
-
-    if entry is None:
-        target_comment = Comment.objects.filter(pk=object_id).first()
-
-        if target_comment is None:
-            raise RemoteEntryError("The object being liked does not exist.")
-
-        entry_id = target_comment.entry
-    else:
-        entry_id = entry.id
-
-    _validate_local_activity_target(entry_id, author_id)
-
-    import_author(author)
-
-    like, created = Like.objects.get_or_create(
-        id=activity_id,
-        defaults={
-            "author": author_id,
-            "object": object_id,
-            "published": parse_datetime(str(data.get("published") or "")) or timezone.now(),
-        },
-    )
-
-    return like, created
- 
