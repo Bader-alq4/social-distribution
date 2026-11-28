@@ -75,7 +75,7 @@
             {% if friend.serial %}
             <a class="person-link" href="{% url 'authorprofile' id=friend.serial %}">{{ friend.name }}</a>
             {% else %}
-            <span>{{ friend.name }} (Remote)</span>
+            <span>{{ friend.name }} <small title="{{ friend.host }}">({{ friend.node }})</small></span>
             {% endif %}
         </li>
         {% empty %}
@@ -95,7 +95,7 @@
                 {{ follower.name }}
             </a>
             {% else %}
-            <span>{{ follower.name }} (Remote)</span>
+            <span>{{ follower.name }} <small title="{{ follower.host }}">({{ follower.node }})</small></span>
 
             {% if follower.id not in following_ids %}
             <form method="post" action="{% url 'follow_by_id' %}">
@@ -129,7 +129,7 @@
             <option value="">Choose an author</option>
             {% for remote in remote_authors %}
             <option value="{{ remote.id }}">
-                {{ remote.displayName }} ({{ remote.host }})
+                {{ remote.displayName }} ({{ remote.node }})
             </option>
             {% endfor %}
         </select>
@@ -153,7 +153,7 @@
                 {{ followed.name }}
             </a>
             {% else %}
-            <span>{{ followed.name }} (Remote)</span>
+            <span>{{ followed.name }} <small title="{{ followed.host }}">({{ followed.node }})</small></span>
 
             <form method="post" action="{% url 'unfollow_by_id' %}">
                 {% csrf_token %}

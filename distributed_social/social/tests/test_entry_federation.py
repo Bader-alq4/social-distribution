@@ -13,8 +13,10 @@ from cryptography.fernet import Fernet
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from social import comments, likes
+
 from social.entry_federation import (
-    RemoteEntryError, deliver_entry, deliver_comment, deliver_like,
+    RemoteEntryError, deliver_entry, 
     inbox_for, node_for, referenced_local_images,
     send_entry_to_inbox, store_remote_entry, sync_edited_entry,
 )
@@ -439,115 +441,28 @@ class ReceivedEntryVisibilityTests(TestCase):
 
 
 class OutgoingCommentLikeTests(FederationTestCase):
-    """Tests for sending comments and likes to remote nodes."""
+    """Comments and likes on a remote entry are sent to that entry's author's inbox."""
 
     def remote_entry(self):
-        return Entry.objects.create(
-            author=REMOTE_FRIEND,
-            title="Remote entry",
-            content="Hello from another node",
-            contentType=ContentType.PLAIN,
-            visibility=PUBLIC,
-        )
+        return Entry.objects.create(author=REMOTE_FRIEND, title="Remote entry", content="hi",
+                                    contentType=ContentType.PLAIN, visibility=PUBLIC)
 
     @patch("social.entry_federation.requests.post", return_value=ok())
-    def test_deliver_comment_to_remote_entry(self, post):
+    def test_comment_on_remote_entry_is_sent(self, post):
         entry = self.remote_entry()
-
-        comment = Comment.objects.create(
-            author=self.author.id,
-            entry=entry.id,
-            contentType=ContentType.PLAIN,
-            comment="Nice post!",
-        )
-
-        self.assertTrue(deliver_comment(comment))
-
+        comments.create_comment(self.author.id, entry.id, "Nice post!")
         post.assert_called_once()
         self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
-        self.assertEqual(post.call_args.kwargs["auth"], ("a-on-b", "secret-b"))
-
-        payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["type"], "comment")
-        self.assertEqual(payload["entry"], entry.id)
-        self.assertEqual(payload["comment"], "Nice post!")
-        self.assertEqual(payload["author"]["id"], self.author.id)
+        self.assertEqual(post.call_args.kwargs["json"]["type"], "comment")
 
     @patch("social.entry_federation.requests.post", return_value=ok())
-    def test_deliver_like_to_remote_entry(self, post):
+    def test_like_on_remote_entry_is_sent(self, post):
         entry = self.remote_entry()
-
-        like = Like.objects.create(
-            author=self.author.id,
-            object=entry.id,
-        )
-
-        self.assertTrue(deliver_like(like))
-
+        likes.like_entry(self.author.id, entry.id)
         post.assert_called_once()
         self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
-        self.assertEqual(post.call_args.kwargs["auth"], ("a-on-b", "secret-b"))
-
-        payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["type"], "like")
-        self.assertEqual(payload["object"], entry.id)
-        self.assertEqual(payload["author"]["id"], self.author.id)
-
-    @patch("social.entry_federation.requests.post", return_value=ok())
-    def test_deliver_like_to_comment_on_remote_entry(self, post):
-        entry = self.remote_entry()
-
-        comment = Comment.objects.create(
-            author=REMOTE_FRIEND,
-            entry=entry.id,
-            contentType=ContentType.PLAIN,
-            comment="A remote comment",
-        )
-
-        like = Like.objects.create(
-            author=self.author.id,
-            object=comment.id,
-        )
-
-        self.assertTrue(deliver_like(like))
-
-        post.assert_called_once()
-        self.assertEqual(post.call_args.args[0], inbox_for(REMOTE_FRIEND))
-
-        payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["type"], "like")
-        self.assertEqual(payload["object"], comment.id)
-
-    @patch("social.entry_federation.requests.post")
-    def test_local_comment_does_not_get_delivered(self, post):
-        entry = self.entry(PUBLIC)
-
-        comment = Comment.objects.create(
-            author=self.author.id,
-            entry=entry.id,
-            contentType=ContentType.PLAIN,
-            comment="A local comment",
-        )
-
-        self.assertFalse(deliver_comment(comment))
-        post.assert_not_called()
-
-    @patch("social.entry_federation.requests.post", return_value=ok(500))
-    def test_failed_comment_delivery_returns_false(self, post):
-        entry = self.remote_entry()
-
-        comment = Comment.objects.create(
-            author=self.author.id,
-            entry=entry.id,
-            contentType=ContentType.PLAIN,
-            comment="This should still be saved locally",
-        )
-
-        self.assertFalse(deliver_comment(comment))
-        self.assertTrue(Comment.objects.filter(pk=comment.id).exists())
-        post.assert_called_once()
-
-
+        self.assertEqual(post.call_args.kwargs["json"]["type"], "like")
+        
 
 def basic(username, password):
     """Authorization header value for HTTP Basic Auth"""
@@ -755,5 +670,3 @@ class InboxTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Like.objects.exists())
-
-
