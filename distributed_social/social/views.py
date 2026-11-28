@@ -1,4 +1,5 @@
 import base64
+import re
 from urllib.parse import urlsplit
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required, permission_required
@@ -97,7 +98,8 @@ def authorprofile(request, id):
             context['friends'] = authors_for_display(list(follows.friends(author.id)))
             context['following_ids'] = set(follows.following(author.id))
             context['remote_authors'] = [
-                remote for remote in entry_federation.fetch_remote_authors()
+                dict(remote, node=node_label(remote["id"]))
+                for remote in entry_federation.fetch_remote_authors()
                 if remote["id"].rstrip("/") not in context['following_ids']
             ]
         else:
@@ -689,6 +691,13 @@ def unfollow_by_id(request):
     follows.unfollow(request.user.id, target)
     return redirect('authorprofile', id=request.user.serial)
 
+def node_label(author_id):
+    """Short name for an author's node: Heroku hostnames lose the random suffix and .herokuapp.com"""
+    host = urlsplit(author_id).hostname or author_id
+    if host.endswith(".herokuapp.com"):
+        host = host[:-len(".herokuapp.com")]
+        host = re.sub(r"-[0-9a-f]{12}$", "", host)
+    return host
 
 def authors_for_display(author_ids):
     """
@@ -700,7 +709,9 @@ def authors_for_display(author_ids):
         {
             "id": author_id,
             "name": names.get(author_id, author_id),
-            "serial": serial_from_fqid(author_id) if is_local(author_id) else None
+            "serial": serial_from_fqid(author_id) if is_local(author_id) else None,
+            "node": None if is_local(author_id) else node_label(author_id),
+            "host": None if is_local(author_id) else urlsplit(author_id).hostname,
         }
         for author_id in author_ids
     ]

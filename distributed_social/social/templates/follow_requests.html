@@ -17,7 +17,7 @@
                 {{ requester.name }}
             </a>
             {% else %}
-            <strong>{{ requester.name }} (Remote)</strong>
+            <strong>{{ requester.name }} <small title="{{ requester.host }}">({{ requester.node }})</small></strong>
             {% endif %}
 
             <p>wants to follow you.</p>
