@@ -48,9 +48,6 @@ def store_activity(data, node_host, recipient=None, entry=None):
     if target_entry is None or (relay and target_entry.pk != entry.pk):
         raise federation.RemoteEntryError('Activity target does not belong to this entry.')
     if not relay:
-        # Activities normally go to the entry owner's inbox. An entry owner can
-        # also relay an activity to a friend who has an active copy of the entry;
-        # that inbox must be allowed to merge it and redistribute fresh previews.
         owner_inbox = target_entry.author == recipient and is_local(target_entry.author)
         recipient_copy = EntryInbox.objects.filter(
             entry=target_entry, author=recipient, revoked=False
