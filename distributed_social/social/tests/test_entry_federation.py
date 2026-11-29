@@ -670,3 +670,36 @@ class InboxTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertFalse(Like.objects.exists())
+        
+class BackfillTests(FederationTestCase):
+    """Entries posted before a relationship existed are sent once it starts."""
+
+    @patch("social.entry_federation.requests.post", return_value=ok())
+    def test_approving_remote_follower_sends_older_entries(self, post):
+        new_follower = NODE_B + "authors/newcomer"
+        public = self.entry(PUBLIC)
+        self.entry(FRIENDS)  # not a friend, so this one isn't sent to them
+        self.follow(new_follower, self.author.id, accepted=False)
+        post.reset_mock()
+
+        self.client.force_login(self.author)
+        self.client.post("/follow-requests/approve/", {"follower_id": new_follower})
+
+        to_newcomer = [entry_id for entry_id, inbox in posted(post) if inbox == inbox_for(new_follower)]
+        self.assertEqual(to_newcomer, [public.id])
+
+    @patch("social.entry_federation.fetch_remote_author")
+    @patch("social.entry_federation.requests.post", return_value=ok())
+    def test_following_back_sends_older_friends_only_entries(self, post, fetch):
+        fan = NODE_B + "authors/fan"
+        fetch.return_value = {"type": "author", "id": fan, "displayName": "Fan", "host": NODE_B}
+        friends_only = self.entry(FRIENDS)
+        self.follow(fan, self.author.id)  # they already follow us
+        post.reset_mock()
+
+        self.client.force_login(self.author)
+        self.client.post("/follow/", {"author_id": fan})  # Follow back
+
+        sent = [(c.kwargs["json"]["id"], c.args[0]) for c in post.call_args_list
+                if c.kwargs["json"].get("type") == "entry"]
+        self.assertIn((friends_only.id, inbox_for(fan)), sent)

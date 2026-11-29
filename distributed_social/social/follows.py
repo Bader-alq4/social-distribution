@@ -21,10 +21,15 @@ def request_follow(follower_id, target_id, accepted=False):
     """
     if follower_id == target_id:
         raise ValueError("Authors can't follow themselves")
-    return Following.objects.get_or_create(
+    row, created = Following.objects.get_or_create(
         follower=follower_id, following=target_id,
         defaults={"accepted": accepted},
     )
+    
+    # a follow that counts straight away can make two authors friends, so resend entries
+    if created and accepted:
+        sync_relationship_entries(follower_id, target_id)
+    return row, created
 
 def accept_follower(author_id, follower_id):
     """Approve a follow request. Returns False if none"""
