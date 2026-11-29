@@ -91,9 +91,10 @@ incoming requests on the Follow requests page. Outgoing remote follows retain th
 existing optimistic local acceptance behavior; receiving nodes still require
 approval before delivering entries. Approval backfills entries, and relationship
 removal reconciles entry audiences. Remote entries open locally with working
-comment, entry-like, and comment-like forms. Interactions go to the entry owner's
-inbox; the owner redistributes its bounded comment/like previews. These previews
-are merged without deleting previously received activities.
+comment, entry-like, and comment-like forms. Interactions normally go to the
+entry owner's inbox; an active remote copy can also accept a relayed interaction.
+The owner redistributes its bounded comment/like previews, which are merged
+without deleting previously received activities.
 
 Delivery remains synchronous. To recover missed deliveries, run this command
 periodically (for example, once per minute through cron or a platform scheduler):

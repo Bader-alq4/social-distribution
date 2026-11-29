@@ -29,8 +29,9 @@ fields, response formats, errors, and whether a response is empty or redirects.
 Basic node authentication establishes the sending node's identity; it does not
 make the node a local author or grant profile/entry/follow ownership. Only the
 inbox accepts node-delivered `entry`, `follow`, `comment`, and `like` activities.
-Comments and likes go to the entry owner's inbox, including likes on comments;
-the owner redistributes updated entry previews to the permitted audience.
+Comments and likes normally go to the entry owner's inbox, including likes on
+comments. An active recipient copy may also accept a relayed interaction; the
+entry owner redistributes updated entry previews to the permitted audience.
 Node-authenticated DELETE requests may remove follow relationships involving
 that node's own authors, but cannot change unrelated relationships.
 
