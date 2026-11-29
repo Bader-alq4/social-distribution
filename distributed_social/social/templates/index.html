@@ -15,7 +15,7 @@
     {% for author in authors %}
        <li>
         {% if author.is_remote %}
-        <span>{{ author.display_name }} ({{ author.node }})</span>
+        <a href="{% url 'authorprofile' id=author.username %}">{{ author.display_name }}</a> ({{ author.node }})
         {% if user.is_authenticated %}
         <form method="post" action="{% url 'follow_by_id' %}">
             {% csrf_token %}

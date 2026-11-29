@@ -34,7 +34,13 @@
 <!-- Follow buttons -->
 {% if user.is_authenticated and user.pk != author.pk %}
 <div>
-    {% if follow_state == "following" %}
+    {% if is_remote %}
+    <form method="post" action="{% if follow_state %}{% url 'unfollow_by_id' %}{% else %}{% url 'follow_by_id' %}{% endif %}">
+        {% csrf_token %}
+        <input type="hidden" name="author_id" value="{{ author.id }}">
+        <button type="submit">{% if follow_state %}Unfollow{% else %}Follow{% endif %}</button>
+    </form>
+    {% elif follow_state == "following" %}
     <form method="post" action="{% url 'unfollow_author' id=author.serial %}">
         {% csrf_token %}
         <button type="submit">Unfollow</button>
@@ -177,7 +183,7 @@
         {% for entry in entries %}
         <li class="post-card">
             <h3>
-                <a href="{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}">
+                <a href="{% if is_remote %}/entries/{{ entry.id|urlencode:'' }}/{% else %}{% url 'entry_detail_page' id=author.serial entry_id=entry.serial %}{% endif %}">
                     {{ entry.title }}
                 </a>
             </h3>
