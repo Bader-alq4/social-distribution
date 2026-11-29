@@ -7,14 +7,17 @@ Every poll, including the first, imports unseen events created on or after the
 local author's account creation time (`Author.date_joined`). Changing GitHub
 usernames keeps that signup cutoff. The last poll time is only polling metadata;
 it never determines which activity is new. Events before signup are ignored.
-Previously found event IDs remain ignored, including records created under the
-older first-poll cutoff policy. Existing entries are never edited or deleted by
-the importer, and deleting an entry does not allow it to be imported again.
+Existing entries are never edited or deleted by the importer, and deleting an
+entry does not allow it to be imported again. The first poll after upgrading
+refreshes the cached snapshot and can recover previously unsupported events.
+Some older records for event types the importer already supported may represent
+either skipped events or deleted entries. The importer preserves those records
+to avoid recreating deleted entries.
 
-Supported events: pushes, opened/closed pull requests (including merges),
-opened/closed issues, repository creations, forks, and published releases. Entries
-use plain text, contain a GitHub URL, have PUBLIC visibility, and retain GitHub's
-event timestamp. Unsupported/private events are remembered but do not create posts.
+Public events get an entry with the GitHub event timestamp. Pushes, opened/closed
+pull requests and issues, repository creations, forks, and published releases
+have event-specific text. Other public events use the event type and repository
+name. Each entry is plain text and links to GitHub.
 
 ## Setup
 
@@ -52,6 +55,14 @@ or a protected environment wrapper; interactive shell exports do not automatical
 reach cron. Keep exactly one scheduled poller per deployment. No scheduler is
 started by Django's web server, and this repository does not install a machine's
 crontab automatically.
+
+On Heroku, configure a recurring `python manage.py poll_github` job in
+[Heroku Scheduler](https://devcenter.heroku.com/articles/scheduler) and apply
+the database migrations before its first run. The deployment workflow starts
+only the web process. Check the scheduler's dyno logs for the poll summary and
+errors. Set `NODE_HOST` to the same canonical URL used in local author IDs so
+the command can find eligible authors. Heroku Scheduler runs jobs at intervals
+of 10 minutes or longer, and its one-off dynos have separate lock files.
 
 ## Scheduling and recovery
 

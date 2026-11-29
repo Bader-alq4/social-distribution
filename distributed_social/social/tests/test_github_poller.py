@@ -113,15 +113,19 @@ class GitHubPollerTests(TestCase):
         self.assertEqual(publish_snapshot(self.author, 'owner', self.snapshot([self.event()])), 0)
         self.assertFalse(GitHubSyncState.objects.exists())
 
-    def test_unsupported_private_and_delayed_events(self):
+    def test_public_event_backfill_excludes_private_events_and_preserves_deletions(self):
         self.baseline()
         private = dict(self.event('private'), public=False)
         delayed = dict(self.event('delayed'), created_at=(self.now - timedelta(seconds=10)).isoformat())
-        # Delayed delivery after the baseline is still imported.
-        self.assertEqual(publish_snapshot(self.author, 'owner', self.snapshot([
-            private, self.event('unknown', kind='WatchEvent'), delayed,
-        ])), 1)
-        self.assertEqual(GitHubImportedEvent.objects.count(), 3)
+        star = self.event('star', kind='WatchEvent', action='started')
+        GitHubImportedEvent.objects.create(author=self.author, event_id='star')
+        snapshot = self.snapshot([private, star, delayed])
+        self.assertEqual(publish_snapshot(self.author, 'owner', snapshot), 2)
+        entry = GitHubImportedEvent.objects.get(event_id='star').entry
+        self.assertIn('WatchEvent', entry.title)
+        entry.delete()
+        self.assertEqual(publish_snapshot(self.author, 'owner', snapshot), 0)
+        self.assertFalse(GitHubImportedEvent.objects.filter(event_id='private').exists())
 
     def test_supported_formatters_and_missing_fields(self):
         cases = [
@@ -136,7 +140,7 @@ class GitHubPollerTests(TestCase):
         for kind, payload, expected in cases:
             with self.subTest(kind=kind):
                 self.assertIn(expected, format_event(self.event(kind=kind, **payload))['title'])
-        self.assertIsNone(format_event(self.event(kind='IssuesEvent', action='opened')))
+        self.assertIn('IssuesEvent', format_event(self.event(kind='IssuesEvent', action='opened'))['title'])
         self.assertIsNone(format_event(dict(self.event(), repo=None)))
 
     def test_command_filter_dry_run_failure_isolation_and_lock(self):
@@ -232,6 +236,13 @@ class GitHubClientTests(TestCase):
             GitHubClient().fetch('owner')
         self.assertTrue(context.exception.rate_limited)
         self.assertGreater(context.exception.retry_at, timezone.now() + timedelta(minutes=59))
+
+    @patch('social.github_client.urlopen')
+    def test_forbidden_with_requests_remaining_does_not_stop_other_authors(self, urlopen):
+        urlopen.side_effect = HTTPError('url', 403, 'forbidden', {'X-RateLimit-Remaining': '12'}, None)
+        with self.assertRaises(GitHubError) as context:
+            GitHubClient().fetch('owner')
+        self.assertFalse(context.exception.rate_limited)
 
     @patch('social.github_client.urlopen')
     def test_network_malformed_and_partial_failure(self, urlopen):

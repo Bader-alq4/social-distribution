@@ -71,17 +71,24 @@ def new_activity(author, events, *, polled_at=None, etag='', next_poll_at=None):
     state.github_username = username
     state.baseline_at = author.date_joined
 
-    seen = set(GitHubImportedEvent.objects.filter(
+    seen = {record.event_id: record for record in GitHubImportedEvent.objects.filter(
         author=author, event_id__in=parsed_events,
-    ).values_list('event_id', flat=True))
+    )}
     candidates = []
     for event_id, (event, created_at) in parsed_events.items():
-        if event_id in seen:
-            continue
+        record = seen.get(event_id)
         if created_at < author.date_joined:
-            GitHubImportedEvent.objects.get_or_create(author=author, event_id=event_id)
-        else:
-            candidates.append(event)
+            if record is None:
+                GitHubImportedEvent.objects.get_or_create(
+                    author=author, event_id=event_id, defaults={'was_published': False},
+                )
+            continue
+        if record:
+            # Only revisit legacy events that the old formatter could never publish.
+            if (record.entry_id or record.was_published is not None
+                    or format_event(event, include_generic=False) or not format_event(event)):
+                continue
+        candidates.append(event)
 
     state.etag = etag
     state.last_successful_poll = polled_at
@@ -91,21 +98,25 @@ def new_activity(author, events, *, polled_at=None, etag='', next_poll_at=None):
     return sorted(candidates, key=lambda event: parse_datetime(event['created_at']))
 
 
-def format_event(event):
-    """Return safe plain-text entry fields, or None for unsupported/private events."""
+def format_event(event, *, include_generic=True):
+    """Format public activity, with a generic entry for unfamiliar event types."""
     from urllib.parse import quote
 
     if event.get('public') is not True:
         return None
     repo = event.get('repo') or {}
-    payload = event.get('payload') or {}
-    if not isinstance(repo, dict) or not isinstance(payload, dict):
+    if not isinstance(repo, dict):
         return None
     name = repo.get('name', '')
     if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', name):
         return None
     url = f'https://github.com/{name}'
     kind = event.get('type')
+    if not isinstance(kind, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9]{0,99}', kind):
+        return None
+    payload = event.get('payload') or {}
+    if not isinstance(payload, dict):
+        return None
     action = payload.get('action')
     detail = ''
     if kind == 'PushEvent':
@@ -117,15 +128,16 @@ def format_event(event):
     elif kind in ('PullRequestEvent', 'IssuesEvent') and action in ('opened', 'closed'):
         is_pr = kind == 'PullRequestEvent'
         item = payload.get('pull_request' if is_pr else 'issue') or {}
-        if not isinstance(item, dict):
+        number = item.get('number', payload.get('number')) if isinstance(item, dict) else None
+        if type(number) is int and number > 0:
+            verb = 'Merged' if is_pr and action == 'closed' and item.get('merged') else action.capitalize()
+            title = f'{verb} {"pull request" if is_pr else "issue"} #{number} in {name}'
+            detail = item.get('title', '')
+            url += f'/{"pull" if is_pr else "issues"}/{number}'
+        elif include_generic:
+            title = f'{kind} in {name}'
+        else:
             return None
-        number = item.get('number', payload.get('number'))
-        if not isinstance(number, int) or isinstance(number, bool) or number < 1:
-            return None
-        verb = 'Merged' if is_pr and action == 'closed' and item.get('merged') else action.capitalize()
-        title = f'{verb} {"pull request" if is_pr else "issue"} #{number} in {name}'
-        detail = item.get('title', '')
-        url += f'/{"pull" if is_pr else "issues"}/{number}'
     elif kind == 'CreateEvent' and payload.get('ref_type') == 'repository':
         title = f'Created repository {name}'
     elif kind == 'ForkEvent':
@@ -139,6 +151,8 @@ def format_event(event):
         tag = release.get('tag_name')
         if isinstance(tag, str) and tag:
             url += '/releases/tag/' + quote(tag, safe='')
+    elif include_generic:
+        title = f'{kind} in {name}'
     else:
         return None
     if not isinstance(detail, str):
@@ -168,19 +182,18 @@ def publish_snapshot(author, username, snapshot, *, polled_at=None, dry_run=Fals
                                   etag=snapshot.etag, next_poll_at=snapshot.next_poll_at)
         count = 0
         for event in candidates:
-            record, created = GitHubImportedEvent.objects.get_or_create(
-                author=current, event_id=event['id'],
-            )
-            if not created:
-                continue
             fields = format_event(event)
             if fields:
+                record, _ = GitHubImportedEvent.objects.get_or_create(
+                    author=current, event_id=event['id'],
+                )
                 record.entry = Entry.objects.create(
                     author=current.id, contentType=ContentType.PLAIN,
                     visibility=VisibilityType.PUBLIC,
                     published=parse_datetime(event['created_at']), **fields,
                 )
-                record.save(update_fields=['entry'])
+                record.was_published = True
+                record.save(update_fields=['entry', 'was_published'])
                 count += 1
     if dry_run:
         transaction.set_rollback(True)
