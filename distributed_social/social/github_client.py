@@ -65,7 +65,10 @@ class GitHubClient:
                 delay = max(delay, seconds(error.headers.get('X-Poll-Interval')))
                 if error.code == 304 and page == 1 and etag:
                     return Snapshot([], etag, timezone.now() + timedelta(seconds=delay), True)
-                limited = error.code in (403, 429)
+                limited = error.code == 429 or (error.code == 403 and (
+                    error.headers.get('X-RateLimit-Remaining') == '0'
+                    or error.headers.get('Retry-After') is not None
+                ))
                 retry = max(delay, settings.GITHUB_RETRY_INTERVAL,
                             seconds(error.headers.get('Retry-After')))
                 reset = seconds(error.headers.get('X-RateLimit-Reset'))

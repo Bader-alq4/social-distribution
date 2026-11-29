@@ -329,6 +329,8 @@ class GitHubImportedEvent(models.Model):
     author = models.ForeignKey(Author, on_delete=models.CASCADE, related_name='github_events')
     event_id = models.CharField(max_length=128)
     entry = models.OneToOneField(Entry, null=True, blank=True, on_delete=models.SET_NULL)
+    # Legacy records have unknown publication status once their entry is gone.
+    was_published = models.BooleanField(null=True, default=None)
 
     class Meta:
         constraints = [
