@@ -191,29 +191,30 @@ def fetch_remote_author(author_id):
     except RemoteEntryError:
         return None
     
+    urls = [
+        node.api_base_url + 'authors/' + quote(author_id, safe='') + '/',
+        author_id,
+        author_id + '/',
+    ]
+    data = None
     try:
         password = node.get_outbound_password()
-        response = requests.get(
-            author_id,
-            auth=(node.outbound_username, password),
-            headers={"Accept": "application/json"},
-            timeout=SEND_TIMEOUT,
-            allow_redirects=False,
-        )
-        if response.status_code in (301, 308):
-            # Django's canonical author route has a trailing slash. Retry that
-            # exact endpoint without following arbitrary remote redirects.
+        for url in urls:
             response = requests.get(
-                author_id + '/', auth=(node.outbound_username, password),
-                headers={'Accept': 'application/json'}, timeout=SEND_TIMEOUT,
+                url,
+                auth=(node.outbound_username, password),
+                headers={"Accept": "application/json"},
+                timeout=SEND_TIMEOUT,
                 allow_redirects=False,
             )
-        data = response.json()
+            if response.status_code == 200:
+                data = response.json()
+                break
     except (ImproperlyConfigured, requests.RequestException, ValueError):
         return None
-    
+
     # it must be a real author object
-    if response.status_code != 200:
+    if data is None:
         return None
     try:
         if validate_author(data, node.api_base_url) != author_id.rstrip('/'):
