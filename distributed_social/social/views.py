@@ -87,8 +87,9 @@ def index(request):
 def authorprofile(request, id):
     """Render author `id`'s profile page with their entries, most recent first"""
     # build the author's full URL ID from the serial in the URL
-    author = get_object_or_404(Author, id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id)
-
+    author = Author.objects.filter(id=HOST_PREFIX + API_PREFIX + AUTHORS_PREFIX + id).first()
+    if author is None:
+        author = get_object_or_404(Author, username=id, username__startswith='imported_')
     # show the owner all their non-deleted entries
     requester, is_admin = get_requester_and_admin(request)
     entries = visible_to(Entry.objects.filter(author=author.id), requester, is_admin).order_by('-published')
@@ -97,8 +98,8 @@ def authorprofile(request, id):
     for entry in entries:
         entry.serial = entry.id.rstrip("/").split("/")[-1]
 
-    context = {'author': author, 'entries': entries}
-    
+    context = {'author': author, 'entries': entries, 'is_remote': not is_local(author.id)}
+
     if request.user.is_authenticated:
         if request.user.id == author.id:
             # the owner sees who follows them, who they follow, and their friends
