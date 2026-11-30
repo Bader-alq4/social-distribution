@@ -178,9 +178,10 @@ REST_FRAMEWORK = {
     ],
 }
 
-# CSP
+# CSP. Define security rules
 SECURE_CSP = {
     "default-src": [CSP.SELF],
+    # restrict which javascript can execute
     "script-src": [
         CSP.SELF,
         CSP.NONCE,
