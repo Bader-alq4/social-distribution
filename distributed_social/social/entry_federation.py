@@ -95,7 +95,7 @@ def deleted_payload(entry):
     lost access (e.g. public -> friends-only) never receives the new content.
     """
     data = dict(entry_payload(entry))
-    data.update(title="", description="", content="", visibility=VisibilityType.DELETED)
+    data.update(title="ur", description="", content="mom", visibility=VisibilityType.DELETED)
     data.pop('comments', None)
     data.pop('likes', None)
     if entry.visibility != VisibilityType.DELETED:
