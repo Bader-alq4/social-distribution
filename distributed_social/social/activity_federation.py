@@ -4,7 +4,8 @@ from django.utils import timezone
 
 from . import entry_federation as federation
 from .comments import _require_entry_access
-from .models import Comment, ContentType, Entry, Like
+from .follows import are_friends
+from .models import Comment, ContentType, Entry, EntryInbox, Like
 from .serializers import CommentSerializer, LikeSerializer
 from .visibility import is_local
 
@@ -19,10 +20,6 @@ def parent_entry(activity):
 def deliver_activity(activity):
     """Send to the entry's origin; the origin redistributes its updated previews."""
     entry = parent_entry(activity)
-    try:
-        _require_entry_access(activity.author, entry.id)
-    except ValueError:
-        return False
     if is_local(entry.author):
         federation.sync_edited_entry(entry)
         return True
@@ -50,9 +47,18 @@ def store_activity(data, node_host, recipient=None, entry=None):
     target_entry = Entry.objects.filter(id=comment.entry if comment else target).first()
     if target_entry is None or (relay and target_entry.pk != entry.pk):
         raise federation.RemoteEntryError('Activity target does not belong to this entry.')
-    if not relay and (target_entry.author != recipient or not is_local(target_entry.author)):
-        raise federation.RemoteEntryError('Send activities to the entry owner inbox.')
     if not relay:
+        owner_inbox = target_entry.author == recipient and is_local(target_entry.author)
+        recipient_copy = EntryInbox.objects.filter(
+            entry=target_entry, author=recipient, revoked=False
+        ).exists()
+        if not owner_inbox and not recipient_copy:
+            raise federation.RemoteEntryError('Send activities to the entry owner inbox.')
+        if (recipient_copy and target_entry.visibility == 'FRIENDS'
+                and author_id != target_entry.author
+                and not are_friends(author_id, target_entry.author)):
+            raise federation.RemoteEntryError('The activity author cannot access this friends-only entry.')
+    if not relay and target_entry.author == recipient:
         try:
             _require_entry_access(author_id, target_entry.id)
         except ValueError as error:

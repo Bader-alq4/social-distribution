@@ -229,7 +229,7 @@ def build_schema():
         description='Owner only. Pending incoming follow activities, without pagination.')
     add(root + 'inbox', 'post', 'Receive federated activity', 'Federation', auth=True,
         body={'oneOf': [ref('RemoteEntry'), ref('Follow'), ref('Comment'), ref('Like')]}, codes={'200': response('Activity accepted; empty response.')},
-        description='Registered enabled remote nodes only, using inbound HTTP Basic credentials. Local user credentials or sessions return 403. Accepts entries, follow requests, comments, and likes. Comments and likes must target an accessible entry (or its comment) owned by this inbox author. Sender IDs must belong to the authenticated node; repeated activities are idempotent.')
+        description='Registered enabled remote nodes only, using inbound HTTP Basic credentials. Local user credentials or sessions return 403. Accepts entries, follow requests, comments, and likes. Comments and likes must target an accessible entry (or its comment) owned by this inbox author, or an entry copy actively granted to this inbox author. Friends-only copy recipients accept interactions only from a friend of the entry owner. Sender IDs must belong to the authenticated node; repeated activities are idempotent.')
     paths[root + 'inbox']['post']['security'] = [{'basicAuth': []}]
     return {
         'openapi': '3.0.3',
