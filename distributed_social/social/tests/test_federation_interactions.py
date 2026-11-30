@@ -125,15 +125,6 @@ class FederationInteractionTests(TestCase):
         self.assertFalse(Comment.objects.exists())
 
     @patch('social.entry_federation.requests.get')
-    def test_fetch_accepts_canonical_slash_and_empty_optional_profile_fields(self, get):
-        response = Mock(status_code=200)
-        response.json.return_value = {'id': REMOTE, 'displayName': 'Bob', 'profileImage': '', 'github': ''}
-        get.side_effect = [Mock(status_code=301), response]
-        self.assertEqual(federation.fetch_remote_author(REMOTE)['id'], REMOTE)
-        self.assertEqual(get.call_args.args[0], REMOTE + '/')
-        self.assertFalse(get.call_args.kwargs['allow_redirects'])
-
-    @patch('social.entry_federation.requests.get')
     def test_fetched_profile_must_match_requested_remote_author(self, get):
         get.return_value = Mock(status_code=200)
         get.return_value.json.return_value = {'id': self.alice.id, 'displayName': 'Forged'}

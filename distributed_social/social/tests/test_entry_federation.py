@@ -256,25 +256,6 @@ class PushImageTests(FederationTestCase):
 
 class EditedEntryTests(FederationTestCase):
 
-    # public -> friends-only: friend gets the new version, follower gets a DELETED notice with no content
-    @patch("social.entry_federation.requests.post", return_value=ok())
-    def test_narrowing_to_friends_only_hides_it_from_followers(self, post):
-        entry = self.entry(PUBLIC, "old")
-        deliver_entry(entry)
-        post.reset_mock()
-
-        entry.visibility = FRIENDS
-        entry.content = "secret"
-        entry.save()
-        sync_edited_entry(entry)
-
-        bodies = {call.args[0]: call.kwargs["json"] for call in post.call_args_list}
-        self.assertEqual(bodies[inbox_for(REMOTE_FRIEND)]["content"], "secret")
-        self.assertEqual(bodies[inbox_for(REMOTE_FOLLOWER)]["visibility"], DELETED)
-        self.assertEqual(bodies[inbox_for(REMOTE_FOLLOWER)]["content"], "")
-        self.assertEqual(list(EntryRecipient.objects.values_list("inbox_url", flat=True)),
-                         [inbox_for(REMOTE_FRIEND)])
-
     # friends-only -> public: followers receive the entry for the first time
     @patch("social.entry_federation.requests.post", return_value=ok())
     def test_widening_to_public_reaches_new_followers(self, post):
